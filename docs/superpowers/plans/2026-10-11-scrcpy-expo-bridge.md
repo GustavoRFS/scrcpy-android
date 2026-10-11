@@ -6,7 +6,7 @@
 
 **Architecture:** A TypeScript Expo app owns the pairing/session UI. A local Kotlin Expo module uses Kadb for ADB, starts a version-pinned scrcpy server, carries video/control over ADB abstract sockets, decodes H.264 into a native Expo view, and maps touch events back to target coordinates.
 
-**Tech Stack:** Expo SDK 57 stable, React Native 0.86, Expo Modules API, Kotlin, Kadb 2.1.4, scrcpy server/client protocol 5.0.1, Android `MediaCodec` and `SurfaceView`.
+**Tech Stack:** Expo SDK 57 stable, React Native 0.86, Expo Modules API, Kotlin, Kadb 1.3.0, scrcpy server/client protocol 5.0.1, Android `MediaCodec` and `SurfaceView`.
 
 **Spec:** `docs/superpowers/specs/2026-10-10-scrcpy-expo-bridge-design.md`
 
@@ -194,7 +194,7 @@ Expected: app config and local module are versioned; `android/` remains generate
 - Create: `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/adb/AdbHost.kt`.
 - Create: `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/adb/KadbHost.kt`.
 - Create: `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/adb/TargetConnection.kt`.
-- Modify: `modules/scrcpy-bridge/android/build.gradle` to pin Kadb `com.flyfishxu:kadb:2.1.4`.
+- Modify: `modules/scrcpy-bridge/android/build.gradle` to pin Kadb `com.flyfishxu:kadb:1.3.0`.
 - Modify: `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/ScrcpyBridgeModule.kt` to expose `pairTarget` and `connectTarget`.
 - Create: `modules/scrcpy-bridge/src/index.ts` API types if not already generated.
 
@@ -205,7 +205,7 @@ Expected: app config and local module are versioned; `android/` remains generate
 
 - [ ] **Step 1: Add the pinned Kadb Android dependency.**
 
-Use `implementation("com.flyfishxu:kadb:2.1.4")` in the local module Gradle file. Keep the dependency in the module rather than the app-level Gradle file.
+Use `implementation("com.flyfishxu:kadb:1.3.0")` in the local module Gradle file. Keep the dependency in the module rather than the app-level Gradle file. Kadb 2.1.4 is compiled with Kotlin 2.4.0 metadata, which is incompatible with the Kotlin 2.1.20 compiler bundled by Expo SDK 57; 1.3.0 retains the required API and is the newest release before Kadb's Kotlin 2.3 toolchain upgrade.
 
 - [ ] **Step 2: Implement `KadbHost` behind the `AdbHost` interface.**
 

@@ -1,9 +1,10 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
-import { ScrcpyBridgeModuleEvents } from './ScrcpyBridge.types';
+import type { ScrcpyBridgeModuleEvents, TargetInfo } from './ScrcpyBridge.types';
 
 declare class ScrcpyBridgeModule extends NativeModule<ScrcpyBridgeModuleEvents> {
-  setValueAsync(value: string): Promise<void>;
+  pairTarget(host: string, pairingPort: number, pairingCode: string): Promise<void>;
+  connectTarget(host: string, connectionPort: number): Promise<TargetInfo>;
 }
 
 export default requireNativeModule<ScrcpyBridgeModule>('ScrcpyBridge');
