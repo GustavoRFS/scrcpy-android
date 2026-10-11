@@ -5,12 +5,13 @@
     "platforms": [
       "android"
     ],
-    "version": "1.0.1",
+    "version": "1.0.2",
     "scheme": "scrcpyandroid",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "plugins": [
       "./plugins/with-bouncycastle-runtime-exclusion",
+      "./plugins/with-debug-log-network-security",
       [
         "expo-router",
         {

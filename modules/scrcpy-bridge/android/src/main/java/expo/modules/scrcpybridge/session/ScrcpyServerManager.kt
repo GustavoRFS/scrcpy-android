@@ -12,7 +12,7 @@ import java.io.File
 internal class ScrcpyServerManager(context: Context) {
   private val appContext = context.applicationContext
 
-  suspend fun start(connection: TargetConnection, sessionId: String): ShellSession {
+  suspend fun start(connection: TargetConnection, sessionId: String, settings: ScrcpyVideoSettings): ShellSession {
     require(sessionId.matches(Regex("[0-9a-f]{8}"))) { "Invalid scrcpy session id" }
     val serverCopy = File.createTempFile("scrcpy-server-", ".jar", appContext.cacheDir)
 
@@ -32,8 +32,8 @@ internal class ScrcpyServerManager(context: Context) {
     }
 
     val command = "CLASSPATH=$REMOTE_SERVER_PATH app_process / $SERVER_CLASS $VERSION " +
-      "scid=$sessionId tunnel_forward=true video=true video_codec=h264 audio=false " +
-      "video_bit_rate=8000000 max_size=1920 max_fps=60 control=true " +
+      "scid=$sessionId tunnel_forward=true video=true video_codec=${settings.videoCodec} audio=false " +
+      "video_bit_rate=${settings.videoBitRate} max_size=${settings.maxSize} max_fps=${settings.maxFps} control=true " +
       "send_device_meta=true send_stream_meta=true send_dummy_byte=false cleanup=false"
 
     try {

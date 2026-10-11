@@ -13,9 +13,9 @@ data class AdbEndpoint(val host: String, val port: Int)
 data class TargetInfo(val model: String)
 
 class ScrcpyBridgeException(
-  code: String,
+  val bridgeCode: String,
   message: String
-) : CodedException(code, message, null)
+) : CodedException(bridgeCode, message, null)
 
 interface AdbSocketStream : Closeable {
   val input: InputStream

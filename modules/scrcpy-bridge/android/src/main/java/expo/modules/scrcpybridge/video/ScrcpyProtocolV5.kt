@@ -15,8 +15,17 @@ data class StreamInfo(
 
 data class ScrcpyVideoStreamHeader(
   val deviceName: String,
-  val codec: String
+  val codec: ScrcpyVideoCodec
 )
+
+enum class ScrcpyVideoCodec(val codecId: Int, val mimeType: String, val label: String, val serverName: String) {
+  H264(0x68323634, "video/avc", "H.264", "h264"),
+  H265(0x68323635, "video/hevc", "H.265", "h265");
+
+  companion object {
+    fun fromCodecId(codecId: Int): ScrcpyVideoCodec? = values().firstOrNull { it.codecId == codecId }
+  }
+}
 
 sealed interface ScrcpyVideoMessage {
   data class Session(val info: StreamInfo, val clientResized: Boolean) : ScrcpyVideoMessage
@@ -36,7 +45,6 @@ object ScrcpyProtocolV5 {
   const val DEVICE_NAME_LENGTH = 64
   const val MAX_PACKET_BYTES = 16 * 1024 * 1024
   private const val PACKET_HEADER_LENGTH = 12
-  private const val CODEC_H264 = 0x68323634
   private const val SESSION_FLAG = Long.MIN_VALUE
   private const val CONFIG_FLAG = 1L shl 62
   private const val KEY_FRAME_FLAG = 1L shl 61
@@ -55,11 +63,12 @@ object ScrcpyProtocolV5 {
     val codecBytes = ByteArray(4)
     readFully(input, codecBytes, "video codec metadata")
     val codecId = ByteBuffer.wrap(codecBytes).order(ByteOrder.BIG_ENDIAN).int
-    if (codecId != CODEC_H264) {
+    val codec = ScrcpyVideoCodec.fromCodecId(codecId)
+    if (codec == null) {
       val printable = codecBytes.map { byte -> byte.toInt().toChar() }.joinToString("")
       throw ScrcpyProtocolException("Codec de vídeo não suportado: ${printable.filter { it.isLetterOrDigit() }}")
     }
-    return ScrcpyVideoStreamHeader(deviceName, "h264")
+    return ScrcpyVideoStreamHeader(deviceName, codec)
   }
 
   /** Reads a bounded v5 video session header or one complete framed H.264 packet. */

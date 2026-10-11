@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 
 import type { SessionPhase } from '@/features/session/useScrcpySession';
+import type { ScrcpyVideoSettings } from '@/native/ScrcpyBridge';
+import { DEFAULT_STREAM_SETTINGS, formatBitRate, getMatchingStreamPreset, STREAM_PRESETS, STREAM_SETTING_CHOICES } from './streamSettings';
 
 const DEFAULT_ADB_PORT = 5555;
 
@@ -20,7 +22,7 @@ type ConnectionScreenProps = {
   error: string | null;
   onResetPairing: () => void;
   onPair: (host: string, pairingPort: number, pairingCode: string) => Promise<void>;
-  onConnect: (host: string, connectionPort: number) => Promise<void>;
+  onConnect: (host: string, connectionPort: number, settings: ScrcpyVideoSettings) => Promise<void>;
 };
 
 export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPairing, onPair, onConnect }: ConnectionScreenProps) {
@@ -29,6 +31,8 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
   const [connectionPort, setConnectionPort] = useState('');
   const [pairingCode, setPairingCode] = useState('');
   const [showPairingOptions, setShowPairingOptions] = useState(false);
+  const [showAdvancedStreamSettings, setShowAdvancedStreamSettings] = useState(false);
+  const [streamSettings, setStreamSettings] = useState(DEFAULT_STREAM_SETTINGS);
   const [localError, setLocalError] = useState<string | null>(null);
   const busy = phase === 'pairing' || phase === 'connecting';
   const pairedForHost = paired && pairedHost === host.trim();
@@ -73,7 +77,7 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
         setPairingPort('');
         setPairingCode('');
       }
-      await onConnect(cleanHost, adbPort);
+      await onConnect(cleanHost, adbPort, streamSettings);
     } catch {
       // The session hook exposes the native, actionable error above the form.
     }
@@ -138,6 +142,14 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
             />
             <Text style={styles.fieldHint}>Em branco, usa 5555. O ADB do aparelho precisa estar acessível pela rede.</Text>
           </View>
+
+          <StreamSettingsPanel
+            settings={streamSettings}
+            disabled={busy}
+            advanced={showAdvancedStreamSettings}
+            onToggleAdvanced={() => setShowAdvancedStreamSettings((shown) => !shown)}
+            onChange={setStreamSettings}
+          />
 
           <View style={styles.divider} />
           <Pressable
@@ -232,6 +244,161 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
   );
 }
 
+type StreamSettingsPanelProps = {
+  settings: ScrcpyVideoSettings;
+  disabled: boolean;
+  advanced: boolean;
+  onToggleAdvanced: () => void;
+  onChange: (settings: ScrcpyVideoSettings) => void;
+};
+
+function StreamSettingsPanel({ settings, disabled, advanced, onToggleAdvanced, onChange }: StreamSettingsPanelProps) {
+  const selectedPreset = getMatchingStreamPreset(settings);
+  const update = <K extends keyof ScrcpyVideoSettings>(key: K, value: ScrcpyVideoSettings[K]) => {
+    onChange({ ...settings, [key]: value });
+  };
+
+  return (
+    <View style={styles.streamSettings}>
+      <View style={styles.streamHeader}>
+        <View style={styles.streamHeadingCopy}>
+          <Text style={styles.streamTitle}>Qualidade do vídeo</Text>
+          <Text style={styles.streamHint}>Reduza a carga para redes instáveis</Text>
+        </View>
+        <Text style={styles.codecBadge}>{settings.videoCodec.toUpperCase()}</Text>
+      </View>
+
+      <View style={styles.presetRow}>
+        <PresetButton
+          title="Qualidade"
+          detail="8 Mbps · 60 FPS"
+          selected={selectedPreset === 'quality'}
+          disabled={disabled}
+          onPress={() => onChange(STREAM_PRESETS.quality)}
+        />
+        <PresetButton
+          title="Equilibrado"
+          detail="4 Mbps · 30 FPS"
+          selected={selectedPreset === 'balanced'}
+          disabled={disabled}
+          onPress={() => onChange(STREAM_PRESETS.balanced)}
+        />
+        <PresetButton
+          title="Instável"
+          detail="2 Mbps · 15 FPS"
+          selected={selectedPreset === 'unstable'}
+          disabled={disabled}
+          onPress={() => onChange(STREAM_PRESETS.unstable)}
+        />
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled, expanded: advanced }}
+        disabled={disabled}
+        onPress={onToggleAdvanced}
+        style={({ pressed }) => [styles.advancedToggle, pressed && !disabled && styles.optionPressed]}
+      >
+        <Text style={styles.advancedText}>{advanced ? '− Ajustes detalhados' : '+ Ajustes detalhados'}</Text>
+        <Text style={styles.advancedSummary}>{settings.maxSize}px · {formatBitRate(settings.videoBitRate)} · {settings.maxFps} FPS</Text>
+      </Pressable>
+
+      {advanced ? (
+        <View style={styles.advancedOptions}>
+          <ChoiceRow
+            label="Resolução máxima"
+            value={String(settings.maxSize)}
+            options={STREAM_SETTING_CHOICES.maxSize.map((value) => ({ value: String(value), label: `${value}px` }))}
+            disabled={disabled}
+            onChange={(value) => update('maxSize', Number(value) as ScrcpyVideoSettings['maxSize'])}
+          />
+          <ChoiceRow
+            label="Taxa de bits"
+            value={String(settings.videoBitRate)}
+            options={STREAM_SETTING_CHOICES.videoBitRate.map((value) => ({ value: String(value), label: formatBitRate(value) }))}
+            disabled={disabled}
+            onChange={(value) => update('videoBitRate', Number(value) as ScrcpyVideoSettings['videoBitRate'])}
+          />
+          <ChoiceRow
+            label="Quadros por segundo"
+            value={String(settings.maxFps)}
+            options={STREAM_SETTING_CHOICES.maxFps.map((value) => ({ value: String(value), label: String(value) }))}
+            disabled={disabled}
+            onChange={(value) => update('maxFps', Number(value) as ScrcpyVideoSettings['maxFps'])}
+          />
+          <ChoiceRow
+            label="Codec"
+            value={settings.videoCodec}
+            options={[{ value: 'h264', label: 'H.264' }, { value: 'h265', label: 'H.265' }]}
+            disabled={disabled}
+            onChange={(value) => update('videoCodec', value as ScrcpyVideoSettings['videoCodec'])}
+          />
+          <Text style={styles.codecHint}>
+            H.264 funciona na maioria dos aparelhos. H.265 pode reduzir o tráfego, mas exige suporte HEVC no aparelho acessado e no celular que executa o app.
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+type PresetButtonProps = {
+  title: string;
+  detail: string;
+  selected: boolean;
+  disabled: boolean;
+  onPress: () => void;
+};
+
+function PresetButton({ title, detail, selected, disabled, onPress }: PresetButtonProps) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected, disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [styles.presetButton, selected && styles.presetButtonSelected, pressed && !disabled && styles.optionPressed]}
+    >
+      <Text style={[styles.presetTitle, selected && styles.selectedOptionText]}>{title}</Text>
+      <Text style={styles.presetDetail}>{detail}</Text>
+    </Pressable>
+  );
+}
+
+type ChoiceRowProps = {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+};
+
+function ChoiceRow({ label, value, options, disabled, onChange }: ChoiceRowProps) {
+  return (
+    <View style={styles.choiceGroup}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.choiceRow}>
+        {options.map((option) => {
+          const selected = option.value === value;
+          return (
+            <Pressable
+              key={option.value}
+              accessibilityRole="radio"
+              accessibilityLabel={`${label}: ${option.label}`}
+              accessibilityState={{ checked: selected, disabled }}
+              disabled={disabled}
+              onPress={() => onChange(option.value)}
+              style={({ pressed }) => [styles.choiceButton, selected && styles.choiceButtonSelected, pressed && !disabled && styles.optionPressed]}
+            >
+              <Text style={[styles.choiceText, selected && styles.selectedOptionText]}>{option.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 type FieldProps = {
   label: string;
   value: string;
@@ -309,6 +476,29 @@ const styles = StyleSheet.create({
   fieldLabel: { color: '#AFC0CA', fontSize: 11, fontWeight: '600', letterSpacing: 0.2 },
   input: { height: 49, borderRadius: 11, paddingHorizontal: 13, borderWidth: 1, borderColor: palette.line, backgroundColor: '#0A1723', color: palette.text, fontSize: 15 },
   divider: { height: 1, backgroundColor: palette.line },
+  streamSettings: { borderRadius: 14, borderWidth: 1, borderColor: '#203447', backgroundColor: '#0B1925', padding: 12, gap: 12 },
+  streamHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  streamHeadingCopy: { flex: 1, gap: 3 },
+  streamTitle: { color: palette.text, fontSize: 13, fontWeight: '700' },
+  streamHint: { color: palette.muted, fontSize: 10 },
+  codecBadge: { color: palette.accent, fontSize: 9, fontWeight: '800', letterSpacing: 0.5, backgroundColor: '#20321D', overflow: 'hidden', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 5 },
+  presetRow: { flexDirection: 'row', gap: 6 },
+  presetButton: { flex: 1, minHeight: 51, justifyContent: 'center', gap: 4, borderRadius: 9, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.panel, paddingHorizontal: 5, paddingVertical: 7 },
+  presetButtonSelected: { borderColor: palette.accent, backgroundColor: palette.accentDeep },
+  presetTitle: { color: '#DCE5E8', textAlign: 'center', fontSize: 10, fontWeight: '700' },
+  presetDetail: { color: palette.muted, textAlign: 'center', fontSize: 8 },
+  selectedOptionText: { color: palette.accent },
+  optionPressed: { opacity: 0.72 },
+  advancedToggle: { minHeight: 32, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  advancedText: { color: '#C3D2D8', fontSize: 11, fontWeight: '700' },
+  advancedSummary: { color: palette.muted, fontSize: 9 },
+  advancedOptions: { gap: 12, paddingTop: 2 },
+  choiceGroup: { gap: 7 },
+  choiceRow: { flexDirection: 'row', gap: 5 },
+  choiceButton: { flex: 1, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: palette.line, backgroundColor: palette.panel, paddingHorizontal: 3 },
+  choiceButtonSelected: { borderColor: palette.accent, backgroundColor: palette.accentDeep },
+  choiceText: { color: '#B9C7CE', fontSize: 10, fontWeight: '600' },
+  codecHint: { color: palette.muted, fontSize: 10, lineHeight: 15 },
   portInputGroup: { gap: 8 },
   fieldHint: { color: palette.muted, fontSize: 11, lineHeight: 16 },
   optionalToggle: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 44 },

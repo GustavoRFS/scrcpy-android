@@ -1,9 +1,25 @@
 import type { StyleProp, ViewStyle } from 'react-native';
 
-export type ScrcpyBridgeModuleEvents = Record<string, never>;
+export type NativeDiagnosticLog = {
+  level: 'debug' | 'info' | 'warn' | 'error';
+  message: string;
+  fields?: Record<string, string | number | boolean | null>;
+  sessionId?: string;
+};
+
+export type ScrcpyBridgeModuleEvents = {
+  onDiagnosticLog: (event: NativeDiagnosticLog) => void;
+};
 
 export type TargetInfo = {
   model: string;
+};
+
+export type ScrcpyVideoSettings = {
+  maxSize: 720 | 1024 | 1280 | 1920;
+  videoBitRate: 1_000_000 | 2_000_000 | 4_000_000 | 8_000_000;
+  maxFps: 15 | 30 | 60;
+  videoCodec: 'h264' | 'h265';
 };
 
 export type BridgeErrorCode =
@@ -16,6 +32,7 @@ export type BridgeErrorCode =
   | 'APP_CONTEXT_UNAVAILABLE'
   | 'IDENTITY_STORE_FAILED'
   | 'SESSION_ACTIVE'
+  | 'INVALID_STREAM_SETTINGS'
   | 'SCRCPY_START_FAILED'
   | 'SCRCPY_PROTOCOL_ERROR'
   | 'SCRCPY_DECODE_ERROR'

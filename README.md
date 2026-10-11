@@ -61,7 +61,9 @@ Se a porta ADB estiver errada, edite esse campo e tente novamente sem repetir o 
 ## Escopo do MVP
 
 - Vídeo H.264 decodificado por `MediaCodec` em uma `SurfaceView` nativa.
-- Resolução máxima solicitada: 1920 pixels; taxa de bits de vídeo: 8 Mbit/s; limite solicitado: 60 fps.
+- Perfil inicial equilibrado: resolução máxima de 1280 pixels, taxa de bits de 4 Mbit/s e limite de 30 fps.
+- Antes de conectar, escolha os perfis Qualidade, Equilibrado ou Rede instável; em Ajustes detalhados, personalize resolução máxima, taxa de bits, FPS e codec H.264/H.265.
+- H.265 depende de encoder no aparelho acessado e decoder HEVC no controlador; se falhar, escolha H.264.
 - Eventos de toque permanecem no caminho nativo; quadros de vídeo não passam pelo JavaScript.
 - Uma conexão/sessão ativa por vez.
 - A sessão é encerrada ao desconectar, sair da tela de espelhamento ou enviar o app ao segundo plano.
@@ -74,3 +76,19 @@ Se a porta ADB estiver errada, edite esse campo e tente novamente sem repetir o 
 - [Kadb](https://github.com/flyfishxu/Kadb), versão 1.3.0, usado para ADB sem fio sob Apache License 2.0; uma cópia da licença está em `modules/scrcpy-bridge/android/src/main/assets/LICENSE-kadb.txt`.
 
 O cliente de protocolo acompanha a versão fixada do servidor. Ao atualizar o artefato scrcpy, atualize e valide também os protocolos de vídeo e controle.
+
+## Logs remotos de diagnóstico
+
+Para investigar travamentos, mantenha esta máquina conectada à rede Wi-Fi com o IP `192.168.3.167` e inicie o receptor:
+
+```sh
+npm run logs:server
+```
+
+O receptor escuta somente em `192.168.3.167:6767`. Confira `http://192.168.3.167:6767/health` e acompanhe o arquivo diário durante a reprodução:
+
+```sh
+tail -F debug-logs/$(date -u +%F).ndjson
+```
+
+O app envia em lote logs JavaScript e métricas agregadas do vídeo. O receptor mantém os arquivos por sete dias. IPs IPv4, códigos de seis dígitos, chaves com nomes de credenciais e conteúdo de tela/toque são omitidos ou redigidos. O transporte usa HTTP na rede local; mantenha o receptor acessível apenas na rede confiável e não compartilhe arquivos de log sem revisá-los.

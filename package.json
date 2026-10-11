@@ -25,7 +25,8 @@
   "scripts": {
     "start": "expo start --dev-client",
     "android": "expo run:android",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "logs:server": "node scripts/scrcpy-debug-server.mjs"
   },
   "private": true
 }

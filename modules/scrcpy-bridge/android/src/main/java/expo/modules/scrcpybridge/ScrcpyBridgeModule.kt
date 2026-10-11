@@ -1,6 +1,7 @@
 package expo.modules.scrcpybridge
 
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -16,6 +17,7 @@ import expo.modules.scrcpybridge.adb.ScrcpyBridgeException
 import expo.modules.scrcpybridge.adb.TargetConnection
 import expo.modules.scrcpybridge.session.ScrcpyServerManager
 import expo.modules.scrcpybridge.session.ScrcpySessionManager
+import expo.modules.scrcpybridge.session.ScrcpyVideoSettings
 import expo.modules.scrcpybridge.view.ScrcpyStreamView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,7 @@ class ScrcpyBridgeModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("ScrcpyBridge")
+    Events("onDiagnosticLog")
 
     AsyncFunction("setImmersiveMode") { enabled: Boolean ->
       setImmersiveMode(enabled)
@@ -41,10 +44,19 @@ class ScrcpyBridgeModule : Module() {
 
     AsyncFunction("pairTarget") { host: String, pairingPort: Int, pairingCode: String, promise: Promise ->
       moduleScope.launch {
+        val startedAt = SystemClock.elapsedRealtime()
+        reportNativeDiagnostic("info", "ADB pairing started", emptyMap(), null)
         try {
           host().pair(PairingEndpoint(host.trim(), pairingPort), pairingCode)
+          reportNativeDiagnostic("info", "ADB pairing completed", mapOf("durationMs" to SystemClock.elapsedRealtime() - startedAt), null)
           promise.resolve()
         } catch (error: Throwable) {
+          reportNativeDiagnostic(
+            "warn",
+            "ADB pairing failed",
+            mapOf("code" to (error as? ScrcpyBridgeException)?.bridgeCode.orEmpty(), "durationMs" to SystemClock.elapsedRealtime() - startedAt),
+            null
+          )
           reject(promise, error, "PAIRING_REJECTED", "Não foi possível concluir o pareamento.")
         }
       }
@@ -53,6 +65,8 @@ class ScrcpyBridgeModule : Module() {
     AsyncFunction("connectTarget") { host: String, connectionPort: Int, promise: Promise ->
       moduleScope.launch {
         var candidate: TargetConnection? = null
+        val startedAt = SystemClock.elapsedRealtime()
+        reportNativeDiagnostic("info", "ADB connection started", emptyMap(), null)
         try {
           synchronized(connectionLock) {
             if (activeConnection != null) {
@@ -69,16 +83,31 @@ class ScrcpyBridgeModule : Module() {
             activeConnection = candidate
             candidate = null
           }
+          reportNativeDiagnostic("info", "ADB connection established", mapOf("durationMs" to SystemClock.elapsedRealtime() - startedAt), null)
           promise.resolve(mapOf("model" to targetInfo.model))
         } catch (error: Throwable) {
           candidate?.close()
+          reportNativeDiagnostic(
+            "warn",
+            "ADB connection failed",
+            mapOf("code" to (error as? ScrcpyBridgeException)?.bridgeCode.orEmpty(), "durationMs" to SystemClock.elapsedRealtime() - startedAt),
+            null
+          )
           reject(promise, error, "ADB_CONNECT_FAILED", "Não foi possível conectar ao aparelho via ADB.")
         }
       }
     }
 
-    AsyncFunction("startSession") { promise: Promise ->
+    AsyncFunction("startSession") { maxSize: Int, videoBitRate: Int, maxFps: Int, videoCodec: String, promise: Promise ->
       moduleScope.launch {
+        val settings = try {
+          ScrcpyVideoSettings.validate(maxSize, videoBitRate, maxFps, videoCodec)
+        } catch (error: Throwable) {
+          reportNativeDiagnostic("warn", "Scrcpy video settings rejected", mapOf("code" to "INVALID_STREAM_SETTINGS"), null)
+          reject(promise, error, "INVALID_STREAM_SETTINGS", "As opções de vídeo escolhidas não são válidas.")
+          return@launch
+        }
+
         try {
           val manager = synchronized(connectionLock) {
             val connection = activeConnection
@@ -86,13 +115,29 @@ class ScrcpyBridgeModule : Module() {
             activeSessionManager ?: run {
               val context = appContext.reactContext
                 ?: throw ScrcpyBridgeException("APP_CONTEXT_UNAVAILABLE", "O contexto do app não está disponível.")
-              ScrcpySessionManager(connection, ScrcpyServerManager(context)).also { activeSessionManager = it }
+              ScrcpySessionManager(connection, ScrcpyServerManager(context), ::reportNativeDiagnostic).also { activeSessionManager = it }
             }
           }
-          val sessionId = manager.start()
+          val sessionId = manager.start(settings)
           promise.resolve(mapOf("sessionId" to sessionId))
         } catch (error: Throwable) {
-          reject(promise, error, "SCRCPY_START_FAILED", "Não foi possível iniciar o scrcpy no aparelho.")
+          reportNativeDiagnostic(
+            "error",
+            "Scrcpy session start failed",
+            mapOf("code" to (error as? ScrcpyBridgeException)?.bridgeCode.orEmpty(), "videoCodec" to settings.videoCodec),
+            null
+          )
+          if (settings.videoCodec == "h265" && error !is kotlinx.coroutines.CancellationException) {
+            val detail = error.message?.take(180) ?: "Não foi possível iniciar o vídeo H.265."
+            reject(
+              promise,
+              ScrcpyBridgeException("SCRCPY_START_FAILED", "$detail Se o aparelho não for compatível com H.265, escolha H.264."),
+              "SCRCPY_START_FAILED",
+              "Não foi possível iniciar o scrcpy no aparelho."
+            )
+          } else {
+            reject(promise, error, "SCRCPY_START_FAILED", "Não foi possível iniciar o scrcpy no aparelho.")
+          }
         }
       }
     }
@@ -162,6 +207,18 @@ class ScrcpyBridgeModule : Module() {
       val context = appContext.reactContext
         ?: throw ScrcpyBridgeException("APP_CONTEXT_UNAVAILABLE", "O contexto do app não está disponível.")
       return KadbHost(context).also { adbHost = it }
+    }
+  }
+
+  private fun reportNativeDiagnostic(level: String, message: String, fields: Map<String, Any?>, sessionId: String?) {
+    try {
+      val payload = mutableMapOf<String, Any>("level" to level, "message" to message)
+      val safeFields = fields.filterValues { value -> value == null || value is String || value is Number || value is Boolean }
+      if (safeFields.isNotEmpty()) payload["fields"] = safeFields
+      if (sessionId != null) payload["sessionId"] = sessionId
+      sendEvent("onDiagnosticLog", payload)
+    } catch (_: Throwable) {
+      // Diagnostics must not affect ADB, streaming, or control.
     }
   }
 

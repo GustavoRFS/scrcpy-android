@@ -1,7 +1,7 @@
 import NativeScrcpyBridge from '../../modules/scrcpy-bridge/src/ScrcpyBridgeModule';
-import type { BridgeErrorCode, StreamError, StreamInfo, StreamState, TargetInfo } from '../../modules/scrcpy-bridge/src/ScrcpyBridge.types';
+import type { BridgeErrorCode, ScrcpyVideoSettings, StreamError, StreamInfo, StreamState, TargetInfo } from '../../modules/scrcpy-bridge/src/ScrcpyBridge.types';
 
-export type { BridgeErrorCode, StreamError, StreamInfo, StreamState, TargetInfo };
+export type { BridgeErrorCode, ScrcpyVideoSettings, StreamError, StreamInfo, StreamState, TargetInfo };
 
 export const ScrcpyBridge = NativeScrcpyBridge;
 

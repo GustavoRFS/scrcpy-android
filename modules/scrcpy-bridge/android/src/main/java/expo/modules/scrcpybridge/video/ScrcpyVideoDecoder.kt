@@ -7,11 +7,14 @@ import android.os.HandlerThread
 import android.view.Surface
 import java.io.Closeable
 import java.util.ArrayDeque
+import java.util.LinkedHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class ScrcpyVideoDecoder(
   initialInfo: StreamInfo,
+  private val videoCodec: ScrcpyVideoCodec,
   initialSurface: Surface,
+  private val metrics: ScrcpyVideoMetrics,
   private val onError: (code: String, message: String) -> Unit
 ) : Closeable {
   private val thread = HandlerThread("scrcpy-video-decoder").apply { start() }
@@ -26,6 +29,7 @@ internal class ScrcpyVideoDecoder(
   @Volatile private var reconfigurePending = false
   private var codec: MediaCodec? = null
   private var lastCodecConfig: ScrcpyVideoPacket? = null
+  private val inputTimestamps = LinkedHashMap<Long, Long>()
   private var drainPosted = false
   private var awaitingKeyFrame = false
 
@@ -111,12 +115,19 @@ internal class ScrcpyVideoDecoder(
         packets.removeAll { it.isCodecConfig }
         packets.addFirst(packet)
       } else {
-        if (awaitingKeyFrame && !packet.isKeyFrame) return
+        if (awaitingKeyFrame && !packet.isKeyFrame) {
+          metrics.droppedFrames()
+          return
+        }
         val queuedFrames = packets.count { !it.isCodecConfig }
         if (queuedFrames >= MAX_QUEUED_PACKETS) {
           packets.removeAll { !it.isCodecConfig }
+          metrics.droppedFrames(queuedFrames)
           awaitingKeyFrame = true
-          if (!packet.isKeyFrame) return
+          if (!packet.isKeyFrame) {
+            metrics.droppedFrames()
+            return
+          }
         }
         if (packet.isKeyFrame) awaitingKeyFrame = false
         packets.addLast(packet)
@@ -133,8 +144,8 @@ internal class ScrcpyVideoDecoder(
     val outputSurface = surface?.takeIf { it.isValid } ?: return
     releaseCodec()
 
-    val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, streamInfo.width, streamInfo.height)
-    val created = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+    val format = MediaFormat.createVideoFormat(videoCodec.mimeType, streamInfo.width, streamInfo.height)
+    val created = MediaCodec.createDecoderByType(videoCodec.mimeType)
     try {
       created.configure(format, outputSurface, null, 0)
       created.start()
@@ -187,10 +198,16 @@ internal class ScrcpyVideoDecoder(
     inputBuffer.clear()
     if (packet.data.size > inputBuffer.remaining()) {
       currentCodec.queueInputBuffer(inputIndex, 0, 0, packet.presentationTimeUs, 0)
-      throw IllegalArgumentException("H.264 packet exceeds the decoder input buffer")
+      throw IllegalArgumentException("${videoCodec.label} packet exceeds the decoder input buffer")
     }
     inputBuffer.put(packet.data)
     val flags = if (packet.isCodecConfig) MediaCodec.BUFFER_FLAG_CODEC_CONFIG else 0
+    if (!packet.isCodecConfig) {
+      inputTimestamps[packet.presentationTimeUs] = System.nanoTime()
+      while (inputTimestamps.size > MAX_TRACKED_INPUT_TIMESTAMPS) {
+        inputTimestamps.remove(inputTimestamps.keys.first())
+      }
+    }
     currentCodec.queueInputBuffer(inputIndex, 0, packet.data.size, packet.presentationTimeUs, flags)
     drainOutput(currentCodec)
   }
@@ -202,7 +219,13 @@ internal class ScrcpyVideoDecoder(
         MediaCodec.INFO_TRY_AGAIN_LATER -> return
         MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
         MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED -> Unit
-        else -> if (outputIndex >= 0) currentCodec.releaseOutputBuffer(outputIndex, true) else return
+        else -> if (outputIndex >= 0) {
+          if (info.size > 0) {
+            val submittedAt = inputTimestamps.remove(info.presentationTimeUs)
+            metrics.decodedFrame(submittedAt?.let { System.nanoTime() - it })
+          }
+          currentCodec.releaseOutputBuffer(outputIndex, true)
+        } else return
       }
     }
   }
@@ -241,6 +264,7 @@ internal class ScrcpyVideoDecoder(
 
   private companion object {
     const val MAX_QUEUED_PACKETS = 3
+    const val MAX_TRACKED_INPUT_TIMESTAMPS = 256
     const val INPUT_TIMEOUT_US = 10_000L
   }
 }
