@@ -11,6 +11,7 @@ import expo.modules.scrcpybridge.adb.ScrcpyBridgeException
 import expo.modules.scrcpybridge.adb.TargetConnection
 import expo.modules.scrcpybridge.session.ScrcpyServerManager
 import expo.modules.scrcpybridge.session.ScrcpySessionManager
+import expo.modules.scrcpybridge.view.ScrcpyStreamView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -105,8 +106,32 @@ class ScrcpyBridgeModule : Module() {
       }
     }
 
-    View(ScrcpyBridgeView::class) {
-      Events("onTap")
+    View(ScrcpyStreamView::class) {
+      Events("onStreamInfo", "onStreamError", "onStreamStateChange")
+
+      Prop("sessionId") { view: ScrcpyStreamView, sessionId: String? ->
+        view.bindSession(
+          sessionId,
+          onSurfaceAvailable = { id, surface, listener ->
+            synchronized(connectionLock) { activeSessionManager }
+              ?.attachSurface(id, surface, listener) == true
+          },
+          onSurfaceDestroyed = { id, surface, listener ->
+            synchronized(connectionLock) { activeSessionManager }
+              ?.detachSurface(id, surface, listener)
+          },
+          onTouch = { id, actions ->
+            synchronized(connectionLock) { activeSessionManager }
+              ?.sendTouch(id, actions)
+          },
+          onRemoved = { id ->
+            synchronized(connectionLock) {
+              val manager = activeSessionManager
+              if (manager?.endSessionFromView(id) == true) activeSessionManager = null
+            }
+          }
+        )
+      }
     }
 
     OnDestroy {

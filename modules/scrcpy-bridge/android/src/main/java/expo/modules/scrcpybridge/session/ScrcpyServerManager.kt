@@ -33,7 +33,8 @@ internal class ScrcpyServerManager(context: Context) {
 
     val command = "CLASSPATH=$REMOTE_SERVER_PATH app_process / $SERVER_CLASS $VERSION " +
       "scid=$sessionId tunnel_forward=true video=true video_codec=h264 audio=false " +
-      "control=true send_device_meta=true send_stream_meta=true send_dummy_byte=false cleanup=false"
+      "video_bit_rate=8000000 max_size=1920 max_fps=60 control=true " +
+      "send_device_meta=true send_stream_meta=true send_dummy_byte=false cleanup=false"
 
     try {
       return connection.shell(command).also { it.awaitStarted() }
