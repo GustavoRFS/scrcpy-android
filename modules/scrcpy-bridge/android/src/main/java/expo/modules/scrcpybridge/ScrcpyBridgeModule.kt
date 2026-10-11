@@ -9,6 +9,8 @@ import expo.modules.scrcpybridge.adb.KadbHost
 import expo.modules.scrcpybridge.adb.PairingEndpoint
 import expo.modules.scrcpybridge.adb.ScrcpyBridgeException
 import expo.modules.scrcpybridge.adb.TargetConnection
+import expo.modules.scrcpybridge.session.ScrcpyServerManager
+import expo.modules.scrcpybridge.session.ScrcpySessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +22,7 @@ class ScrcpyBridgeModule : Module() {
   private val moduleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var adbHost: KadbHost? = null
   private var activeConnection: TargetConnection? = null
+  private var activeSessionManager: ScrcpySessionManager? = null
 
   override fun definition() = ModuleDefinition {
     Name("ScrcpyBridge")
@@ -62,6 +65,46 @@ class ScrcpyBridgeModule : Module() {
       }
     }
 
+    AsyncFunction("startSession") { promise: Promise ->
+      moduleScope.launch {
+        try {
+          val manager = synchronized(connectionLock) {
+            val connection = activeConnection
+              ?: throw ScrcpyBridgeException("ADB_CONNECT_FAILED", "Conecte primeiro o aparelho pela porta ADB de Depuração sem fio.")
+            activeSessionManager ?: run {
+              val context = appContext.reactContext
+                ?: throw ScrcpyBridgeException("APP_CONTEXT_UNAVAILABLE", "O contexto do app não está disponível.")
+              ScrcpySessionManager(connection, ScrcpyServerManager(context)).also { activeSessionManager = it }
+            }
+          }
+          val sessionId = manager.start()
+          promise.resolve(mapOf("sessionId" to sessionId))
+        } catch (error: Throwable) {
+          reject(promise, error, "SCRCPY_START_FAILED", "Não foi possível iniciar o scrcpy no aparelho.")
+        }
+      }
+    }
+
+    AsyncFunction("disconnect") { promise: Promise ->
+      moduleScope.launch {
+        val resources = synchronized(connectionLock) {
+          val sessionManager = activeSessionManager
+          val connection = activeConnection
+          activeSessionManager = null
+          activeConnection = null
+          sessionManager to connection
+        }
+        try {
+          resources.first?.disconnect()
+        } catch (_: Throwable) {
+          // Disconnect is intentionally idempotent; close every remaining ADB resource below.
+        } finally {
+          runCatching { resources.second?.close() }
+        }
+        promise.resolve()
+      }
+    }
+
     View(ScrcpyBridgeView::class) {
       Events("onTap")
     }
@@ -69,6 +112,8 @@ class ScrcpyBridgeModule : Module() {
     OnDestroy {
       moduleScope.cancel()
       synchronized(connectionLock) {
+        activeSessionManager?.closeNow()
+        activeSessionManager = null
         activeConnection?.close()
         activeConnection = null
       }

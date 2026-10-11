@@ -36,16 +36,7 @@ internal class KadbTargetConnection(
   override suspend fun openLocalAbstractSocket(name: String): AdbSocketStream = withContext(Dispatchers.IO) {
     checkOpen()
     require(name.matches(Regex("[A-Za-z0-9_.-]{1,100}"))) { "Invalid local abstract socket name" }
-    val stream = adb.open("localabstract:$name")
-    object : AdbSocketStream {
-      override val input = stream.source.inputStream()
-      override val output = stream.sink.outputStream()
-      private val streamClosed = AtomicBoolean(false)
-
-      override fun close() {
-        if (streamClosed.compareAndSet(false, true)) stream.close()
-      }
-    }
+    AdbLocalAbstractStream(adb.open("localabstract:$name"))
   }
 
   override suspend fun getTargetInfo(): TargetInfo = withContext(Dispatchers.IO) {

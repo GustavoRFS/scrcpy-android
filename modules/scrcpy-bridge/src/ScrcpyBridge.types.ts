@@ -14,7 +14,9 @@ export type BridgeErrorCode =
   | 'TARGET_UNREACHABLE'
   | 'CONNECTION_ACTIVE'
   | 'APP_CONTEXT_UNAVAILABLE'
-  | 'IDENTITY_STORE_FAILED';
+  | 'IDENTITY_STORE_FAILED'
+  | 'SESSION_ACTIVE'
+  | 'SCRCPY_START_FAILED';
 
 export type OnTapEventPayload = Record<string, never>;
 
