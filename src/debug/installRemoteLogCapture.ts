@@ -8,6 +8,13 @@ type ErrorUtilsLike = {
   getGlobalHandler?: () => ((error: Error, isFatal?: boolean) => void) | undefined;
   setGlobalHandler?: (handler: (error: Error, isFatal?: boolean) => void) => void;
 };
+type HermesInternalLike = {
+  enablePromiseRejectionTracker?: (options: {
+    allRejections: boolean;
+    onUnhandled: (id: number, rejection: unknown) => void;
+    onHandled: (id: number, rejection: unknown) => void;
+  }) => void;
+};
 
 const METHODS: ConsoleMethod[] = ['log', 'info', 'warn', 'error', 'debug'];
 const LEVEL_BY_METHOD: Record<ConsoleMethod, RemoteLogLevel> = {
@@ -42,6 +49,25 @@ export function installRemoteLogCapture(version: string): void {
         stack: error.stack ?? '',
       });
       previousHandler(error, isFatal);
+    });
+  }
+
+  // React Native enables Hermes' rejection tracker only in development builds.
+  // Keep its existing dev behavior intact and install a remote-only tracker for
+  // Preview/Release, where uncaught promise rejections otherwise go unnoticed.
+  if (!__DEV__) {
+    const hermesInternal = (globalThis as typeof globalThis & { HermesInternal?: HermesInternalLike }).HermesInternal;
+    hermesInternal?.enablePromiseRejectionTracker?.({
+      allRejections: true,
+      onUnhandled: (id, rejection) => {
+        RemoteLogClient.log('error', 'js.promise', 'Unhandled promise rejection', {
+          rejectionId: id,
+          reason: serializeLogArguments([rejection]),
+        });
+      },
+      onHandled: (id) => {
+        RemoteLogClient.log('debug', 'js.promise', 'Promise rejection handled after being reported', { rejectionId: id });
+      },
     });
   }
 

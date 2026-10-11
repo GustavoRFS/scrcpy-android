@@ -9,6 +9,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_EVENTS = 50;
 const MAX_EVENT_BYTES = 4 * 1024;
 const RETENTION_DAYS = 7;
+const RETENTION_SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const LOG_DIRECTORY = path.resolve(process.cwd(), 'debug-logs');
 const LEVELS = new Set(['debug', 'info', 'warn', 'error']);
 
@@ -140,6 +141,12 @@ async function start() {
 
   await mkdir(LOG_DIRECTORY, { recursive: true, mode: 0o700 });
   await pruneOldFiles();
+  const retentionTimer = setInterval(() => {
+    void pruneOldFiles().catch((error) => {
+      console.error(`[scrcpy-debug] retention cleanup failed: ${error.message}`);
+    });
+  }, RETENTION_SWEEP_INTERVAL_MS);
+  retentionTimer.unref();
   const server = createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/health') {
       sendJson(response, 200, { status: 'ok' });

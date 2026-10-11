@@ -24,11 +24,17 @@ const MAX_EVENT_BYTES = 4 * 1024;
 const FLUSH_INTERVAL_MS = 2000;
 const REQUEST_TIMEOUT_MS = 5000;
 const MAX_RETRY_DELAY_MS = 60_000;
+const MAX_SERIALIZED_NODES = 160;
+const MAX_SERIALIZED_TEXT = 6000;
+const MAX_ARGUMENTS = 12;
 const SENSITIVE_KEY = /pair(?:ing)?[_-]?code|password|passwd|token|authorization|credential|secret|adbkey/i;
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const SIX_DIGIT_CODE = /\b\d{6}\b/g;
-const SECRET_ASSIGNMENT = /((?:pair(?:ing)?[_ -]?code|password|passwd|token|authorization|credential|secret|adbkey)\s*["']?\s*[:=]\s*["']?)[^\s,"'}]+/gi;
+const SECRET_ASSIGNMENT = /((?:pair(?:ing)?[_ -]?code|password|passwd|token|authorization|credential|secret|adbkey)\s*["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*\\?(?=[\r\n]|$)|'(?:\\.|[^'\\\r\n])*\\?(?=[\r\n]|$)|[^\r\n,}]+)/gi;
 const BEARER_TOKEN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
+const BASIC_TOKEN = /\bBasic\s+[A-Za-z0-9+/=]+/gi;
+
+type SerializationBudget = { nodes: number; text: number };
 
 let appVersion = 'unknown';
 let clientId = createClientId();
@@ -37,6 +43,7 @@ let queue: RemoteLogEvent[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let flushInFlight = false;
 let retryCount = 0;
+let retryNotBefore = 0;
 
 function createClientId(): string {
   const part = () => Math.floor(Math.random() * 0x1_0000_0000).toString(16).padStart(8, '0');
@@ -47,44 +54,68 @@ function redactText(value: string): string {
   return value
     .replace(SECRET_ASSIGNMENT, '$1[redacted]')
     .replace(BEARER_TOKEN, 'Bearer [redacted]')
+    .replace(BASIC_TOKEN, 'Basic [redacted]')
     .replace(IPV4, '[redacted-ip]')
     .replace(SIX_DIGIT_CODE, '[redacted-code]');
 }
 
-function safeValue(value: unknown, seen: WeakSet<object>, depth: number, key?: string): unknown {
+function boundedText(value: string, budget: SerializationBudget, maxLength = 1024): string {
+  if (budget.text <= 0) return '[text budget exceeded]';
+  const sourceLength = Math.min(value.length, maxLength, budget.text);
+  const clipped = value.slice(0, sourceLength);
+  budget.text -= sourceLength;
+  const redacted = redactText(clipped);
+  return value.length > sourceLength ? `${redacted}[truncated]` : redacted;
+}
+
+function safeValue(value: unknown, seen: WeakSet<object>, depth: number, budget: SerializationBudget, key?: string): unknown {
   if (key && SENSITIVE_KEY.test(key)) return '[redacted]';
-  if (typeof value === 'string') return redactText(value).slice(0, 1024);
+  if (budget.nodes <= 0) return '[node budget exceeded]';
+  budget.nodes -= 1;
+  if (typeof value === 'string') return boundedText(value, budget);
   if (value === null || typeof value === 'boolean' || typeof value === 'number') {
     return typeof value === 'number' && !Number.isFinite(value) ? String(value) : value;
   }
-  if (typeof value === 'bigint') return `${value.toString()}n`;
+  if (typeof value === 'bigint') return `${boundedText(value.toString(), budget)}n`;
   if (typeof value === 'undefined') return '[undefined]';
-  if (typeof value === 'function') return `[Function ${value.name || 'anonymous'}]`;
-  if (typeof value !== 'object') return String(value);
+  if (typeof value === 'function') return `[Function ${boundedText(value.name || 'anonymous', budget, 80)}]`;
+  if (typeof value !== 'object') return boundedText(String(value), budget);
   if (depth >= 4) return '[max depth]';
   if (seen.has(value)) return '[circular]';
   seen.add(value);
 
   if (value instanceof Error) {
     return {
-      name: redactText(value.name).slice(0, 100),
-      message: redactText(value.message).slice(0, 1024),
-      ...(value.stack ? { stack: redactText(value.stack).slice(0, 2048) } : {}),
+      name: boundedText(value.name, budget, 100),
+      message: boundedText(value.message, budget),
+      ...(value.stack ? { stack: boundedText(value.stack, budget, 2048) } : {}),
     };
   }
   if (Array.isArray(value)) {
-    return value.slice(0, 30).map((item) => safeValue(item, seen, depth + 1));
+    const result: unknown[] = [];
+    const limit = Math.min(value.length, 30);
+    for (let index = 0; index < limit && budget.nodes > 0; index += 1) {
+      result.push(safeValue(value[index], seen, depth + 1, budget));
+    }
+    if (value.length > limit) result.push('[items truncated]');
+    return result;
   }
 
   const record: Record<string, unknown> = {};
-  for (const [field, fieldValue] of Object.entries(value).slice(0, 40)) {
-    record[field.slice(0, 80)] = safeValue(fieldValue, seen, depth + 1, field);
+  const input = value as Record<string, unknown>;
+  let fieldCount = 0;
+  for (const field in input) {
+    if (!Object.prototype.hasOwnProperty.call(input, field)) continue;
+    if (fieldCount >= 40 || budget.nodes <= 0) break;
+    fieldCount += 1;
+    record[field.slice(0, 80)] = safeValue(input[field], seen, depth + 1, budget, field);
   }
+  if (fieldCount >= 40) record['[truncated]'] = '[additional fields omitted]';
   return record;
 }
 
-function formatArgument(value: unknown): string {
-  const safe = safeValue(value, new WeakSet(), 0);
+function formatArgument(value: unknown, budget: SerializationBudget): string {
+  const safe = safeValue(value, new WeakSet(), 0, budget);
   if (typeof safe === 'string') return safe;
   try {
     return JSON.stringify(safe);
@@ -96,8 +127,13 @@ function formatArgument(value: unknown): string {
 function normalizeFields(fields: Record<string, unknown> | undefined): Record<string, LogScalar> | undefined {
   if (!fields) return undefined;
   const result: Record<string, LogScalar> = {};
-  for (const [key, rawValue] of Object.entries(fields).slice(0, 6)) {
-    const value = safeValue(rawValue, new WeakSet(), 0, key);
+  const budget: SerializationBudget = { nodes: 40, text: 1200 };
+  let fieldCount = 0;
+  for (const key in fields) {
+    if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
+    if (fieldCount >= 6 || budget.nodes <= 0) break;
+    fieldCount += 1;
+    const value = safeValue(fields[key], new WeakSet(), 0, budget, key);
     const safeKey = key.slice(0, 48);
     if (typeof value === 'string') {
       result[safeKey] = value.slice(0, 128);
@@ -127,9 +163,21 @@ function scheduleFlush(delay = FLUSH_INTERVAL_MS): void {
   }, delay);
 }
 
+function retryDelayMs(): number {
+  return Math.min(1000 * 2 ** Math.min(retryCount - 1, 6), MAX_RETRY_DELAY_MS);
+}
+
+function remainingRetryDelayMs(): number {
+  return Math.max(0, retryNotBefore - Date.now());
+}
+
 function enqueue(event: RemoteLogEvent): void {
   queue.push(event);
   if (queue.length > MAX_QUEUE_EVENTS) queue.splice(0, queue.length - MAX_QUEUE_EVENTS);
+  if (retryCount > 0) {
+    scheduleFlush(remainingRetryDelayMs());
+    return;
+  }
   if (queue.length >= MAX_BATCH_EVENTS) {
     if (flushTimer) clearTimeout(flushTimer);
     flushTimer = null;
@@ -141,6 +189,10 @@ function enqueue(event: RemoteLogEvent): void {
 
 async function flush(): Promise<void> {
   if (flushInFlight || queue.length === 0) return;
+  if (retryCount > 0 && remainingRetryDelayMs() > 0) {
+    scheduleFlush(remainingRetryDelayMs());
+    return;
+  }
   flushInFlight = true;
   const events = queue.splice(0, MAX_BATCH_EVENTS);
   const envelope: RemoteLogEnvelope = { schemaVersion: 1, clientId, appVersion, events };
@@ -156,19 +208,47 @@ async function flush(): Promise<void> {
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     retryCount = 0;
+    retryNotBefore = 0;
   } catch {
     queue = [...events, ...queue];
     if (queue.length > MAX_QUEUE_EVENTS) queue.splice(0, queue.length - MAX_QUEUE_EVENTS);
     retryCount += 1;
+    retryNotBefore = Date.now() + retryDelayMs();
   } finally {
     clearTimeout(timeout);
     flushInFlight = false;
   }
 
   if (queue.length > 0) {
-    const retryDelay = retryCount === 0 ? 0 : Math.min(1000 * 2 ** Math.min(retryCount - 1, 6), MAX_RETRY_DELAY_MS);
+    const retryDelay = retryCount === 0 ? 0 : remainingRetryDelayMs();
     scheduleFlush(retryDelay);
   }
+}
+
+function boundEvent(event: RemoteLogEvent): RemoteLogEvent {
+  const bounded = { ...event, message: event.message || '[empty log]' };
+  const fits = () => utf8ByteLength(JSON.stringify(bounded)) <= MAX_EVENT_BYTES;
+
+  while (bounded.fields && Object.keys(bounded.fields).length > 0 && !fits()) {
+    const lastKey = Object.keys(bounded.fields).at(-1);
+    if (!lastKey) break;
+    delete bounded.fields[lastKey];
+    if (Object.keys(bounded.fields).length === 0) delete bounded.fields;
+  }
+  while (!fits() && bounded.message.length > 1) {
+    const targetLength = Math.floor((bounded.message.length - 1) * 0.75);
+    bounded.message = `${bounded.message.slice(0, targetLength)}…`;
+  }
+  if (!fits()) {
+    return {
+      timestamp: bounded.timestamp,
+      level: bounded.level,
+      source: bounded.source,
+      message: '[log truncated]',
+      ...(bounded.sessionId ? { sessionId: bounded.sessionId.slice(0, 64) } : {}),
+    };
+  }
+  return bounded;
 }
 
 export const RemoteLogClient = {
@@ -182,14 +262,11 @@ export const RemoteLogClient = {
         timestamp: new Date().toISOString(),
         level,
         source: source.replace(/[^a-zA-Z0-9_.-]/g, '-').slice(0, 64) || 'app',
-        message: redactText(message).slice(0, 3000) || '[empty log]',
+        message: boundedText(message, { nodes: 1, text: 3000 }, 3000) || '[empty log]',
         ...(fields ? { fields: normalizeFields(fields) } : {}),
-        ...((sessionId ?? activeSessionId) ? { sessionId: sessionId ?? activeSessionId ?? undefined } : {}),
+        ...((sessionId ?? activeSessionId) ? { sessionId: (sessionId ?? activeSessionId ?? '').slice(0, 64) } : {}),
       };
-      while (utf8ByteLength(JSON.stringify(event)) > MAX_EVENT_BYTES && event.message.length > 0) {
-        event.message = event.message.slice(0, Math.max(0, Math.floor(event.message.length * 0.8)));
-      }
-      enqueue(event);
+      enqueue(boundEvent(event));
     } catch {
       // Diagnostics must never affect connection or video behavior.
     }
@@ -206,7 +283,8 @@ export const RemoteLogClient = {
 
 export function serializeLogArguments(args: unknown[]): string {
   try {
-    return args.map(formatArgument).join(' ').slice(0, 6000);
+    const budget: SerializationBudget = { nodes: MAX_SERIALIZED_NODES, text: MAX_SERIALIZED_TEXT };
+    return args.slice(0, MAX_ARGUMENTS).map((value) => formatArgument(value, budget)).join(' ').slice(0, MAX_SERIALIZED_TEXT);
   } catch {
     return '[failed to serialize log arguments]';
   }
