@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Scrcpy Android",
+    "slug": "scrcpy-android",
+    "platforms": [
+      "android"
+    ],
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "dev.scrcpyandroid.mobile",
+      "permissions": [
+        "INTERNET"
+      ],
+      "backgroundColor": "#07121E",
+      "adaptiveIcon": {
+        "backgroundColor": "#07121E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    }
+  }
+}
