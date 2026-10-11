@@ -10,6 +10,7 @@
     "orientation": "default",
     "icon": "./assets/icon.png",
     "plugins": [
+      "./plugins/with-bouncycastle-runtime-exclusion",
       [
         "expo-router",
         {
@@ -30,6 +31,22 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
-    }
+    },
+    "extra": {
+      "router": {
+        "root": "src/app"
+      },
+      "eas": {
+        "projectId": "0102e0a0-3e59-4a66-ab13-a3968771a7b0"
+      }
+    },
+    "owner": "gustavorfsdev",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/0102e0a0-3e59-4a66-ab13-a3968771a7b0"
+    },
+    "ios": {}
   }
 }

@@ -25,6 +25,22 @@ Depois de instalar o build no controlador, inicie o Metro em modo development cl
 npm start
 ```
 
+## Build de preview e atualizações OTA
+
+O projeto está vinculado ao EAS Update. Gere o APK de preview com:
+
+```sh
+npx eas-cli@latest build --platform android --profile preview
+```
+
+O perfil `preview` gera APK para distribuição interna e usa o canal `preview`. Para publicar alterações JavaScript e assets compatíveis com o código nativo instalado:
+
+```sh
+npx eas-cli@latest update --channel preview --message "Descrição da alteração" --environment preview
+```
+
+Atualizações OTA não incluem mudanças Kotlin ou outras alterações nativas; essas mudanças exigem outro build. O runtime segue a versão do app (`appVersion`), então incremente `expo.version` quando publicar um novo runtime nativo.
+
 O projeto usa Continuous Native Generation. A pasta `android/` é gerada pelo `prebuild` e fica fora do controle de versão.
 
 ## Parear e conectar
