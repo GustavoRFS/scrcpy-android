@@ -11,6 +11,8 @@ import {
 
 import type { SessionPhase } from '@/features/session/useScrcpySession';
 
+const DEFAULT_ADB_PORT = 5555;
+
 type ConnectionScreenProps = {
   phase: SessionPhase;
   paired: boolean;
@@ -26,6 +28,7 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
   const [pairingPort, setPairingPort] = useState('');
   const [connectionPort, setConnectionPort] = useState('');
   const [pairingCode, setPairingCode] = useState('');
+  const [showPairingOptions, setShowPairingOptions] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const busy = phase === 'pairing' || phase === 'connecting';
   const pairedForHost = paired && pairedHost === host.trim();
@@ -33,29 +36,41 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
   const continueConnection = async () => {
     setLocalError(null);
     const cleanHost = host.trim();
-    const pairPort = Number(pairingPort);
-    const adbPort = Number(connectionPort);
+    const cleanPairingPort = pairingPort.trim();
+    const cleanPairingCode = pairingCode.trim();
+    const shouldPair = !pairedForHost && Boolean(cleanPairingPort || cleanPairingCode);
+    const pairPort = Number(cleanPairingPort);
+    const adbPort = connectionPort.trim() ? Number(connectionPort.trim()) : DEFAULT_ADB_PORT;
 
     if (!isIPv4(cleanHost)) {
-      setLocalError('Digite o endereço IPv4 exibido em Depuração sem fio.');
+      setLocalError('Digite o endereço IPv4 do aparelho na rede Wi-Fi.');
       return;
     }
-    if (!isPort(pairPort)) {
+    if (shouldPair && !cleanPairingPort) {
       setLocalError('Confira a porta ao lado do código em “Parear dispositivo com código”.');
       return;
     }
-    if (!isPort(adbPort)) {
-      setLocalError('Digite a porta principal de Depuração sem fio. Ela é diferente da porta de pareamento.');
+    if (shouldPair && !isPort(pairPort)) {
+      setLocalError('A porta de pareamento deve estar entre 1 e 65535.');
       return;
     }
-    if (!pairedForHost && !/^\d{6}$/.test(pairingCode)) {
+    if (!isPort(adbPort)) {
+      setLocalError('A porta ADB deve estar entre 1 e 65535.');
+      return;
+    }
+    if (shouldPair && !cleanPairingCode) {
+      setLocalError('Digite o código de pareamento ou deixe os dois campos vazios para conectar direto.');
+      return;
+    }
+    if (shouldPair && !/^\d{6}$/.test(cleanPairingCode)) {
       setLocalError('O código de pareamento tem seis dígitos.');
       return;
     }
 
     try {
-      if (!pairedForHost) {
-        await onPair(cleanHost, pairPort, pairingCode);
+      if (shouldPair) {
+        await onPair(cleanHost, pairPort, cleanPairingCode);
+        setPairingPort('');
         setPairingCode('');
       }
       await onConnect(cleanHost, adbPort);
@@ -89,10 +104,7 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
           <View style={styles.cardHeader}>
             <View>
               <Text style={styles.cardTitle}>Conectar aparelho</Text>
-              <Text style={styles.cardSubtitle}>Depuração sem fio do Android 11 ou superior</Text>
-            </View>
-              <View style={[styles.stepBadge, pairedForHost && styles.stepBadgeDone]}>
-              <Text style={[styles.stepBadgeText, pairedForHost && styles.stepBadgeTextDone]}>{pairedForHost ? 'PAREADO' : '01 / 02'}</Text>
+              <Text style={styles.cardSubtitle}>Informe o IP; o pareamento é opcional</Text>
             </View>
           </View>
 
@@ -114,69 +126,87 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
             editable={!busy}
           />
 
-          <View style={styles.divider} />
-          <View style={styles.sectionHeading}>
-            <View style={styles.sectionNumber}><Text style={styles.sectionNumberText}>1</Text></View>
-            <View style={styles.sectionHeadingCopy}>
-              <Text style={styles.sectionTitle}>Pareamento</Text>
-              <Text style={styles.sectionHint}>Porta temporária e código de seis dígitos</Text>
-            </View>
-          </View>
-          <View style={styles.row}>
-            <View style={styles.portField}>
-              <Field
-                label="Porta de pareamento"
-                value={pairingPort}
-                onChangeText={setPairingPort}
-                placeholder="Ex.: 37123"
-                keyboardType="number-pad"
-                maxLength={5}
-                editable={!busy}
-              />
-            </View>
-            {!pairedForHost ? (
-              <View style={styles.codeField}>
-                <Field
-                  label="Código"
-                  value={pairingCode}
-                  onChangeText={(value) => setPairingCode(value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="000000"
-                  keyboardType="number-pad"
-                  maxLength={6}
-                  secureTextEntry
-                  editable={!busy}
-                />
-              </View>
-            ) : (
-              <View style={styles.pairedNote}>
-                <Text style={styles.pairedCheck}>✓</Text>
-                <View style={styles.pairedNoteCopy}>
-                  <Text style={styles.pairedNoteText}>Código apagado após parear</Text>
-                  <Pressable accessibilityRole="button" disabled={busy} onPress={onResetPairing}>
-                    <Text style={styles.resetPairingText}>Parear novamente</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
+          <View style={styles.portInputGroup}>
+            <Field
+              label="Porta ADB (opcional)"
+              value={connectionPort}
+              onChangeText={setConnectionPort}
+              placeholder="5555"
+              keyboardType="number-pad"
+              maxLength={5}
+              editable={!busy}
+            />
+            <Text style={styles.fieldHint}>Em branco, usa 5555. O ADB do aparelho precisa estar acessível pela rede.</Text>
           </View>
 
           <View style={styles.divider} />
-          <View style={styles.sectionHeading}>
-            <View style={[styles.sectionNumber, pairedForHost && styles.sectionNumberActive]}><Text style={[styles.sectionNumberText, pairedForHost && styles.sectionNumberTextActive]}>2</Text></View>
-            <View style={styles.sectionHeadingCopy}>
-              <Text style={styles.sectionTitle}>Conexão ADB</Text>
-              <Text style={styles.sectionHint}>Use a outra porta exibida na tela principal</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy, expanded: showPairingOptions }}
+            disabled={busy}
+            onPress={() => setShowPairingOptions((shown) => !shown)}
+            style={({ pressed }) => [styles.optionalToggle, pressed && !busy && styles.optionalTogglePressed]}
+          >
+            <View style={styles.optionalMarker}><Text style={styles.optionalMarkerText}>{showPairingOptions ? '−' : '+'}</Text></View>
+            <View style={styles.optionalCopy}>
+              <Text style={styles.optionalTitle}>Pareamento sem fio (opcional)</Text>
+              <Text style={styles.optionalHint}>
+                {pairedForHost ? 'Este aparelho já está pareado' : 'Use se o aparelho pedir código de pareamento'}
+              </Text>
             </View>
-          </View>
-          <Field
-            label="Porta de conexão"
-            value={connectionPort}
-            onChangeText={setConnectionPort}
-            placeholder="Ex.: 39571"
-            keyboardType="number-pad"
-            maxLength={5}
-            editable={!busy}
-          />
+            {pairedForHost ? <Text style={styles.pairedStatus}>PAREADO</Text> : null}
+          </Pressable>
+
+          {showPairingOptions ? (
+            <View style={styles.pairingOptions}>
+              {pairedForHost ? (
+                <View style={styles.pairedNote}>
+                  <Text style={styles.pairedCheck}>✓</Text>
+                  <View style={styles.pairedNoteCopy}>
+                    <Text style={styles.pairedNoteText}>Código apagado após parear</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={busy}
+                      onPress={() => {
+                        onResetPairing();
+                        setPairingPort('');
+                        setPairingCode('');
+                      }}
+                    >
+                      <Text style={styles.resetPairingText}>Parear novamente</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.row}>
+                  <View style={styles.portField}>
+                    <Field
+                      label="Porta de pareamento"
+                      value={pairingPort}
+                      onChangeText={setPairingPort}
+                      placeholder="Ex.: 37123"
+                      keyboardType="number-pad"
+                      maxLength={5}
+                      editable={!busy}
+                    />
+                  </View>
+                  <View style={styles.codeField}>
+                    <Field
+                      label="Código de 6 dígitos"
+                      value={pairingCode}
+                      onChangeText={(value) => setPairingCode(value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="000000"
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      secureTextEntry
+                      editable={!busy}
+                    />
+                  </View>
+                </View>
+              )}
+              <Text style={styles.privacyNote}>O código só é enviado ao escolher parear e não fica salvo no app.</Text>
+            </View>
+          ) : null}
 
           <Pressable
             accessibilityRole="button"
@@ -185,16 +215,15 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
             onPress={continueConnection}
             style={({ pressed }) => [styles.primaryButton, pressed && !busy && styles.primaryButtonPressed, busy && styles.primaryButtonBusy]}
           >
-            {busy ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.primaryButtonText}>{pairedForHost ? 'Conectar por ADB' : 'Parear e conectar'}</Text>}
+            {busy ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.primaryButtonText}>{!pairedForHost && (pairingPort.trim() || pairingCode.trim()) ? 'Parear e conectar' : 'Conectar por ADB'}</Text>}
             {!busy ? <Text style={styles.primaryArrow}>↗</Text> : null}
           </Pressable>
-          <Text style={styles.privacyNote}>O código é usado uma vez e não fica salvo no app.</Text>
         </View>
 
         <View style={styles.guide}>
           <Text style={styles.guideTitle}>Onde encontrar os dados</Text>
           <Text style={styles.guideText}>
-            No aparelho alvo, abra Opções do desenvolvedor → Depuração sem fio. A porta e o código temporários aparecem em “Parear dispositivo com código”; o IP e a porta ADB ficam na tela principal de Depuração sem fio.
+            Para conectar direto, informe o IP e deixe a porta vazia para usar 5555; o ADB do aparelho precisa estar ouvindo na rede. Se ele exigir pareamento, expanda “Pareamento sem fio” e informe a porta temporária e o código exibidos em “Parear dispositivo com código”.
           </Text>
         </View>
         <Text style={styles.footer}>VÍDEO E TOQUES FICAM NO CAMINHO NATIVO DO ANDROID</Text>
@@ -272,10 +301,7 @@ const styles = StyleSheet.create({
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   cardTitle: { color: palette.text, fontSize: 18, fontWeight: '700' },
   cardSubtitle: { color: palette.muted, fontSize: 12, marginTop: 4 },
-  stepBadge: { paddingHorizontal: 9, paddingVertical: 6, borderRadius: 99, backgroundColor: '#263542' },
-  stepBadgeDone: { backgroundColor: palette.accentDeep },
-  stepBadgeText: { color: '#AEBBC4', fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
-  stepBadgeTextDone: { color: palette.accent },
+  pairedStatus: { color: palette.accent, fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
   errorBox: { backgroundColor: palette.dangerPanel, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 11, gap: 4 },
   errorTitle: { color: palette.danger, fontSize: 12, fontWeight: '700' },
   errorText: { color: '#E8C7C1', fontSize: 13, lineHeight: 19 },
@@ -283,14 +309,16 @@ const styles = StyleSheet.create({
   fieldLabel: { color: '#AFC0CA', fontSize: 11, fontWeight: '600', letterSpacing: 0.2 },
   input: { height: 49, borderRadius: 11, paddingHorizontal: 13, borderWidth: 1, borderColor: palette.line, backgroundColor: '#0A1723', color: palette.text, fontSize: 15 },
   divider: { height: 1, backgroundColor: palette.line },
-  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: -8 },
-  sectionNumber: { width: 27, height: 27, borderRadius: 9, backgroundColor: '#243442', alignItems: 'center', justifyContent: 'center' },
-  sectionNumberActive: { backgroundColor: palette.accentDeep },
-  sectionNumberText: { color: '#C5D0D7', fontSize: 12, fontWeight: '800' },
-  sectionNumberTextActive: { color: palette.accent },
-  sectionHeadingCopy: { flex: 1, gap: 2 },
-  sectionTitle: { color: palette.text, fontSize: 13, fontWeight: '700' },
-  sectionHint: { color: palette.muted, fontSize: 11 },
+  portInputGroup: { gap: 8 },
+  fieldHint: { color: palette.muted, fontSize: 11, lineHeight: 16 },
+  optionalToggle: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 44 },
+  optionalTogglePressed: { opacity: 0.78 },
+  optionalMarker: { width: 27, height: 27, borderRadius: 9, backgroundColor: '#243442', alignItems: 'center', justifyContent: 'center' },
+  optionalMarkerText: { color: palette.accent, fontSize: 17, fontWeight: '600', lineHeight: 20 },
+  optionalCopy: { flex: 1, gap: 3 },
+  optionalTitle: { color: palette.text, fontSize: 13, fontWeight: '700' },
+  optionalHint: { color: palette.muted, fontSize: 11 },
+  pairingOptions: { gap: 12 },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
   portField: { flex: 1.15 },
   codeField: { flex: 0.85 },
@@ -304,7 +332,7 @@ const styles = StyleSheet.create({
   primaryButtonBusy: { opacity: 0.72 },
   primaryButtonText: { color: palette.ink, fontSize: 14, fontWeight: '800', letterSpacing: 0.2 },
   primaryArrow: { color: palette.ink, fontSize: 16, fontWeight: '800' },
-  privacyNote: { color: palette.muted, fontSize: 11, textAlign: 'center', marginTop: -9 },
+  privacyNote: { color: palette.muted, fontSize: 11, textAlign: 'center' },
   guide: { paddingHorizontal: 3, gap: 7 },
   guideTitle: { color: '#C8D2D9', fontSize: 12, fontWeight: '700' },
   guideText: { color: palette.muted, fontSize: 12, lineHeight: 19 },

@@ -1,11 +1,11 @@
 # Scrcpy Android
 
-Aplicativo Android em Expo/React Native para parear outro aparelho pela Depuração sem fio, mostrar o vídeo do scrcpy e encaminhar toques e gestos multi-touch.
+Aplicativo Android em Expo/React Native para conectar a outro aparelho por ADB TCP, mostrar o vídeo do scrcpy e encaminhar toques e gestos multi-touch. O pareamento da Depuração sem fio é opcional.
 
 ## Requisitos
 
 - Aparelho controlador com Android 7 ou superior.
-- Aparelho alvo com Android 11 ou superior e Depuração sem fio habilitada.
+- Aparelho alvo na mesma rede; para conexão direta, o `adbd` deve estar ouvindo por TCP. O pareamento sem fio do Android 11 ou superior também é aceito.
 - Os dois aparelhos na mesma rede local Wi-Fi.
 - Node.js e Android SDK instalados para gerar o build de desenvolvimento.
 
@@ -45,12 +45,14 @@ O projeto usa Continuous Native Generation. A pasta `android/` é gerada pelo `p
 
 ## Parear e conectar
 
-No aparelho alvo:
+Para conectar diretamente, configure o aparelho alvo para disponibilizar o ADB por TCP (em aparelhos com root, normalmente na porta `5555`) e mantenha os dois aparelhos na mesma rede. No app, informe apenas o IP; a porta é opcional e, se vazia, usa `5555`.
+
+Se preferir o fluxo de Depuração sem fio do Android 11 ou superior:
 
 1. Abra **Opções do desenvolvedor → Depuração sem fio** e mantenha o recurso ativo.
 2. Na tela principal, anote o endereço IP e a **porta de conexão ADB**.
 3. Abra **Parear dispositivo com código** e anote a **porta de pareamento** e o código temporário de seis dígitos.
-4. No Scrcpy Android, informe IP, porta de pareamento, código e porta ADB. As duas portas são diferentes.
+4. No app, expanda **Pareamento sem fio (opcional)** e informe a porta de pareamento e o código. A porta ADB continua opcional e é separada da porta de pareamento.
 
 O código é apagado da tela após o pareamento e nunca é armazenado pelo app. A identidade ADB fica no armazenamento privado do controlador. Depois de conectar, o app inicia o servidor scrcpy 5.0.1 no alvo. Toques, arrastos e gestos multi-touch dentro da imagem são enviados pelo módulo Kotlin.
 
