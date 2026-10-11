@@ -1,9 +1,14 @@
 package expo.modules.scrcpybridge
 
+import android.os.Build
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Queues
 import expo.modules.scrcpybridge.adb.AdbEndpoint
 import expo.modules.scrcpybridge.adb.KadbHost
 import expo.modules.scrcpybridge.adb.PairingEndpoint
@@ -24,9 +29,15 @@ class ScrcpyBridgeModule : Module() {
   private var adbHost: KadbHost? = null
   private var activeConnection: TargetConnection? = null
   private var activeSessionManager: ScrcpySessionManager? = null
+  private var previousSystemBarsBehavior: Int? = null
+  private var previousSystemUiVisibility: Int? = null
 
   override fun definition() = ModuleDefinition {
     Name("ScrcpyBridge")
+
+    AsyncFunction("setImmersiveMode") { enabled: Boolean ->
+      setImmersiveMode(enabled)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("pairTarget") { host: String, pairingPort: Int, pairingCode: String, promise: Promise ->
       moduleScope.launch {
@@ -151,6 +162,45 @@ class ScrcpyBridgeModule : Module() {
       val context = appContext.reactContext
         ?: throw ScrcpyBridgeException("APP_CONTEXT_UNAVAILABLE", "O contexto do app não está disponível.")
       return KadbHost(context).also { adbHost = it }
+    }
+  }
+
+  private fun setImmersiveMode(enabled: Boolean) {
+    val activity = appContext.currentActivity ?: return
+    val window = activity.window
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      val controller = window.insetsController ?: return
+      if (enabled) {
+        if (previousSystemBarsBehavior == null) {
+          previousSystemBarsBehavior = controller.systemBarsBehavior
+        }
+        controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsets.Type.systemBars())
+      } else {
+        controller.show(WindowInsets.Type.systemBars())
+        previousSystemBarsBehavior?.let { controller.systemBarsBehavior = it }
+        previousSystemBarsBehavior = null
+      }
+      return
+    }
+
+    val decorView = window.decorView
+    if (enabled) {
+      if (previousSystemUiVisibility == null) {
+        previousSystemUiVisibility = decorView.systemUiVisibility
+      }
+      decorView.systemUiVisibility = (
+        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+          View.SYSTEM_UI_FLAG_FULLSCREEN or
+          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+          View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+          View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+          View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        )
+    } else {
+      previousSystemUiVisibility?.let { decorView.systemUiVisibility = it }
+      previousSystemUiVisibility = null
     }
   }
 

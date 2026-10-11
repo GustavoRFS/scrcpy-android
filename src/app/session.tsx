@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 
 import { SessionScreen } from '@/features/session/SessionScreen';
 import { useScrcpySessionContext } from '@/features/session/ScrcpySessionProvider';
+import { ScrcpyBridge } from '@/native/ScrcpyBridge';
 
 export default function SessionRoute() {
   const router = useRouter();
@@ -11,6 +12,13 @@ export default function SessionRoute() {
   const { target, phase, startSession, disconnect, sessionId, streamInfo, error, onStreamInfo, onStreamError, onStreamStateChange } = session;
   const hadConnection = useRef(Boolean(target));
   const exitPending = useRef(false);
+
+  useEffect(() => {
+    void ScrcpyBridge.setImmersiveMode(true).catch(() => undefined);
+    return () => {
+      void ScrcpyBridge.setImmersiveMode(false).catch(() => undefined);
+    };
+  }, []);
 
   useEffect(() => {
     if (target) {
