@@ -6,8 +6,17 @@
       "android"
     ],
     "version": "1.0.0",
-    "orientation": "portrait",
+    "scheme": "scrcpyandroid",
+    "orientation": "default",
     "icon": "./assets/icon.png",
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "root": "src/app"
+        }
+      ]
+    ],
     "android": {
       "package": "dev.scrcpyandroid.mobile",
       "permissions": [

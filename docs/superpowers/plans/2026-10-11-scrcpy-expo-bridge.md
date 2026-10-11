@@ -38,7 +38,7 @@
 
 The Expo app lives at the repository root so the existing `docs/` and `.git/` remain alongside it. Generated Expo template files are copied from a temporary scaffold directory while excluding its `.git/` folder. Keep generated `android/` output ignored under Expo prebuild's Continuous Native Generation workflow; commit app configuration and module sources so prebuild can recreate it. The local module lives at `modules/scrcpy-bridge/`.
 
-- `App.tsx` — app shell and connection/session routing.
+- `src/app/**` — Expo Router app shell and connection/session routing.
 - `app.json` — Android-only Expo configuration, app identity, and Android permissions.
 - `src/features/connection/ConnectionScreen.tsx` — pair/connect form and setup guidance.
 - `src/features/session/SessionScreen.tsx` — active stream, status, and disconnect affordance.
@@ -119,7 +119,7 @@ disconnect(): Promise<void>
 
 **Files:**
 
-- Create: root Expo template files (`package.json`, `app.json`, `tsconfig.json`, `App.tsx`, `assets/`, and any template-generated project instructions).
+- Create: root Expo template files (`package.json`, `app.json`, `tsconfig.json`, Expo Router routes under `src/app/`, `assets/`, and any template-generated project instructions).
 - Modify: `.gitignore` only if needed to keep generated `android/` build output ignored.
 - Create: `modules/scrcpy-bridge/**` local module scaffold.
 - Modify: `app.json` to set app name `Scrcpy Android`, slug `scrcpy-android`, Android package `dev.scrcpyandroid.mobile`, and Android-only platforms.
@@ -129,7 +129,7 @@ disconnect(): Promise<void>
 - Consumes: approved spec; no existing app code.
 - Produces: an Expo SDK 57 TypeScript app root and an autolinked Android-only Expo module named `ScrcpyBridge`.
 
-- [ ] **Step 1: Create and copy the SDK 57 blank TypeScript scaffold.**
+- [x] **Step 1: Create and copy the SDK 57 blank TypeScript scaffold.**
 
 Run from the repository root as one shell block so the temporary path remains available through the copy:
 
@@ -142,7 +142,7 @@ rm -rf "$SCRCPY_SCAFFOLD_ROOT"
 
 Expected: root Expo files exist; the existing root `.git/` and `docs/` remain intact. If the stable template prompt offers SDK 58 beta, select SDK 57 stable.
 
-- [ ] **Step 2: Pin the scaffold to stable Expo SDK 57.**
+- [x] **Step 2: Pin the scaffold to stable Expo SDK 57.**
 
 Run:
 
@@ -152,7 +152,7 @@ npx expo install expo@^57.0.0 --fix
 
 Expected: `package.json` resolves Expo SDK 57 packages; do not select the SDK 58 beta.
 
-- [ ] **Step 3: Install the Expo development client and scaffold the local module.**
+- [x] **Step 3: Install the Expo development client and scaffold the local module.**
 
 Run:
 
@@ -163,7 +163,7 @@ npx create-expo-module@latest scrcpy-bridge --local --name ScrcpyBridge --packag
 
 Expected: Expo dependencies are SDK-compatible and `modules/scrcpy-bridge/` has Android module registration plus a native view entry point.
 
-- [ ] **Step 4: Set the Android-only app identity and required network permission.**
+- [x] **Step 4: Set the Android-only app identity and required network permission.**
 
 Set `expo.platforms` to `['android']`, `expo.name` to `Scrcpy Android`, `expo.slug` to `scrcpy-android`, `expo.android.package` to `dev.scrcpyandroid.mobile`, and add `android.permission.INTERNET`. SDK 57 targets Android API 36; do not add `ACCESS_LOCAL_NETWORK`, which is required only for apps targeting API 37+, or broad cleartext-network access.
 
@@ -178,7 +178,7 @@ cd android && ./gradlew :app:assembleDebug
 
 Expected: `BUILD SUCCESSFUL`, with the generated local module registered in the Android app.
 
-- [ ] **Step 6: Commit the scaffold sources, not generated Android output.**
+- [x] **Step 6: Commit the scaffold sources, not generated Android output.**
 
 ```sh
 git add .gitignore package.json app.json tsconfig.json App.tsx assets modules/scrcpy-bridge
@@ -203,19 +203,19 @@ Expected: app config and local module are versioned; `android/` remains generate
 - Consumes: Expo module scaffold from Task 1.
 - Produces: `AdbHost.pair(PairingEndpoint, String)`, `AdbHost.connect(AdbEndpoint): TargetConnection`, `TargetConnection.getTargetInfo(): TargetInfo`, and JS `pairTarget(...)` / `connectTarget(...)`.
 
-- [ ] **Step 1: Add the pinned Kadb Android dependency.**
+- [x] **Step 1: Add the pinned Kadb Android dependency.**
 
 Use `implementation("com.flyfishxu:kadb:1.3.0")` in the local module Gradle file. Keep the dependency in the module rather than the app-level Gradle file. Kadb 2.1.4 is compiled with Kotlin 2.4.0 metadata, which is incompatible with the Kotlin 2.1.20 compiler bundled by Expo SDK 57; 1.3.0 retains the required API and is the newest release before Kadb's Kotlin 2.3 toolchain upgrade.
 
-- [ ] **Step 2: Implement `KadbHost` behind the `AdbHost` interface.**
+- [x] **Step 2: Implement `KadbHost` behind the `AdbHost` interface.**
 
 Call Kadb's Android pairing API for `PairingEndpoint` and its direct connection API for `AdbEndpoint`. Keep the pairing port and normal connection port as separate inputs. Persist any host identity through app-private storage using Kadb's supported identity API; never persist `pairingCode`.
 
-- [ ] **Step 3: Map ADB failures to stable native error codes.**
+- [x] **Step 3: Map ADB failures to stable native error codes.**
 
 Implement `PAIRING_REJECTED`, `PAIRING_TIMEOUT`, `ADB_CONNECT_FAILED`, and `TARGET_UNREACHABLE`. Avoid returning raw private-key or pairing-code values in exception messages.
 
-- [ ] **Step 4: Expose pairing and connection as Expo `AsyncFunction`s.**
+- [x] **Step 4: Expose pairing and connection as Expo `AsyncFunction`s.**
 
 `pairTarget(host, pairingPort, pairingCode)` resolves only after pairing succeeds. `connectTarget(host, connectionPort)` stores one active `TargetConnection` and resolves `{ model }` from `getTargetInfo()`.
 
@@ -223,7 +223,7 @@ Implement `PAIRING_REJECTED`, `PAIRING_TIMEOUT`, `ADB_CONNECT_FAILED`, and `TARG
 
 On an Android 11+ target, pair with a valid code, then connect using the separate Wireless debugging connection port. Repeat with an expired code and a wrong connection port; each failure must leave a retryable UI/native state and no persisted code.
 
-- [ ] **Step 6: Commit ADB pairing and connection.**
+- [x] **Step 6: Commit ADB pairing and connection.**
 
 ```sh
 git add modules/scrcpy-bridge
@@ -246,19 +246,19 @@ git commit -m "feat: add wireless ADB pairing"
 - Consumes: `TargetConnection` from Task 2.
 - Produces: `TargetConnection.openLocalAbstractSocket(name): AdbSocketStream`, `ScrcpySessionManager.start(): String`, `ScrcpySessionManager.disconnect()`, and one active session identifier.
 
-- [ ] **Step 1: Pin and add the official scrcpy server artifact.**
+- [x] **Step 1: Pin and add the official scrcpy server artifact.**
 
 Fetch only the server artifact from the official Genymobile v5.0.1 release. Verify the downloaded artifact against the release-provided checksum when available. Store it at the module asset path and record the version and Apache 2.0 notice beside the asset.
 
-- [ ] **Step 2: Implement `AdbSocketStream` for full-duplex local abstract sockets.**
+- [x] **Step 2: Implement `AdbSocketStream` for full-duplex local abstract sockets.**
 
 Inspect the pinned Kadb API and implement `openLocalAbstractSocket(name)` using its public stream/forwarding primitives. If the public high-level API is insufficient, add the smallest adapter over Kadb's ADB transport primitives that can open `localabstract:scrcpy_<scid>`; do not add an ADB daemon or replace Kadb wholesale.
 
-- [ ] **Step 3: Implement server upload and launch for scrcpy 5.0.1.**
+- [x] **Step 3: Implement server upload and launch for scrcpy 5.0.1.**
 
 Copy the bundled asset to `/data/local/tmp/scrcpy-server.jar`, then launch it as ADB shell with `CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server 5.0.1 ...`, H.264 video enabled, audio disabled, control enabled, and a per-session random `scid`. Follow the tagged v5.0.1 server arguments for socket mode and initial device metadata. Keep stdout/stderr attached to `ShellSession` to surface early server failure. Use only fixed remote paths and validated numeric/session arguments in shell commands.
 
-- [ ] **Step 4: Open the video and control channels and own their cleanup.**
+- [x] **Step 4: Open the video and control channels and own their cleanup.**
 
 Open two ADB abstract-socket streams in the order required by the v5.0.1 protocol. `disconnect()` must close both streams, close the shell session, stop session resources, and clear the active session. Keep any ADB mapping tied to the session and remove it on every exit path.
 
@@ -266,7 +266,7 @@ Open two ADB abstract-socket streams in the order required by the v5.0.1 protoco
 
 With two devices, pair/connect, start the bundled server, confirm the server handshake opens video and control channels, and disconnect. Repeat after interrupting Wi-Fi during startup; a retry must not collide with the earlier `scid` or leave an active session.
 
-- [ ] **Step 6: Commit server lifecycle and ADB streams.**
+- [x] **Step 6: Commit server lifecycle and ADB streams.**
 
 ```sh
 git add modules/scrcpy-bridge
@@ -289,15 +289,15 @@ git commit -m "feat: start scrcpy server over wireless ADB"
 - Consumes: version-pinned video stream from Task 3.
 - Produces: `ScrcpyProtocolV5.readVideoPacket(input)`, `ScrcpyVideoDecoder.attach(surface)`, `queue(packet)`, `close()`, plus `ScrcpyStreamView(sessionId)` and `onStreamInfo(StreamInfo)`.
 
-- [ ] **Step 1: Implement the v5.0.1 video stream parser from tagged upstream protocol documentation.**
+- [x] **Step 1: Implement the v5.0.1 video stream parser from tagged upstream protocol documentation.**
 
 Parse codec/session metadata and framed H.264 packets with bounded reads. Reject invalid lengths, unsupported codecs, and malformed headers as `SCRCPY_PROTOCOL_ERROR`; do not allocate a buffer based on an unchecked peer-supplied size.
 
-- [ ] **Step 2: Implement `ScrcpyVideoDecoder` with Android `MediaCodec`.**
+- [x] **Step 2: Implement `ScrcpyVideoDecoder` with Android `MediaCodec`.**
 
 Configure the H.264 decoder from session dimensions, feed codec-configuration and frame packets in order, render to the attached `Surface`, and release buffers/codec on stop or decoder failure.
 
-- [ ] **Step 3: Implement the Expo native view and surface lifecycle.**
+- [x] **Step 3: Implement the Expo native view and surface lifecycle.**
 
 Create a Kotlin Expo view containing an Android `SurfaceView`. Attach/detach it by `sessionId`; dispatch stream info and errors through Expo view events. View teardown must detach the surface and release decoder resources.
 
@@ -309,7 +309,7 @@ On a physical target, confirm the screen appears without sending frame bytes thr
 
 Run `cd android && ./gradlew :app:assembleDebug`. Expected: `BUILD SUCCESSFUL`.
 
-- [ ] **Step 6: Commit native video rendering.**
+- [x] **Step 6: Commit native video rendering.**
 
 ```sh
 git add modules/scrcpy-bridge
@@ -330,15 +330,15 @@ git commit -m "feat: render scrcpy video in native view"
 - Consumes: target dimensions/rotation and control socket from Tasks 3–4.
 - Produces: `TouchMapper.map(viewBounds: RectF, videoBounds: RectF, rotation: Int, event: MotionEvent): List<TouchAction>` and `ScrcpyControlProtocolV5.writeTouch(output: OutputStream, action: TouchAction)`.
 
-- [ ] **Step 1: Map the displayed video rectangle into target coordinates.**
+- [x] **Step 1: Map the displayed video rectangle into target coordinates.**
 
 Account for aspect-fit padding, view bounds, target dimensions, and rotation. Ignore pointer-down events in letterbox regions rather than sending out-of-range coordinates.
 
-- [ ] **Step 2: Encode scrcpy 5.0.1 touch actions.**
+- [x] **Step 2: Encode scrcpy 5.0.1 touch actions.**
 
 Support pointer down, move, pointer up, and up for all active IDs, preserving pointer IDs and pressure/button fields required by the tagged v5.0.1 control protocol.
 
-- [ ] **Step 3: Route pointer events from the native view to the control socket.**
+- [x] **Step 3: Route pointer events from the native view to the control socket.**
 
 Handle `ACTION_CANCEL` by sending release actions for all active pointers. Serialize writes so concurrent move events cannot corrupt the control stream.
 
@@ -346,7 +346,7 @@ Handle `ACTION_CANCEL` by sending release actions for all active pointers. Seria
 
 Use a physical target to check single-finger tap/drag and two-finger pinch. Repeat with the stream letterboxed and rotated; the target interaction must match the displayed content and canceled gestures must release all pointers.
 
-- [ ] **Step 5: Commit touch control.**
+- [x] **Step 5: Commit touch control.**
 
 ```sh
 git add modules/scrcpy-bridge
@@ -362,7 +362,7 @@ git commit -m "feat: forward touch controls to scrcpy target"
 - Create: `src/features/connection/ConnectionScreen.tsx`.
 - Create: `src/features/session/SessionScreen.tsx`.
 - Create: `src/features/session/useScrcpySession.ts`.
-- Modify: `App.tsx`.
+- Modify: `src/app/**` and `src/features/session/ScrcpySessionProvider.tsx`.
 - Modify: `modules/scrcpy-bridge/src/index.ts` for any final type exports.
 
 **Interfaces:**
@@ -370,19 +370,19 @@ git commit -m "feat: forward touch controls to scrcpy target"
 - Consumes: native methods and view from Tasks 1–5.
 - Produces: UI states `idle`, `pairing`, `paired`, `connecting`, `connected`, `starting`, `streaming`, `disconnecting`, and `error`; `ConnectionScreen` calls `pairTarget` then `connectTarget`; `SessionScreen` renders `ScrcpyStreamView` and calls `disconnect`.
 
-- [ ] **Step 1: Add a typed JavaScript wrapper for module functions and events.**
+- [x] **Step 1: Add a typed JavaScript wrapper for module functions and events.**
 
 Define TypeScript input/result types in `src/native/ScrcpyBridge.ts`. Keep Kadb classes, sockets, and frame payloads out of JavaScript.
 
-- [ ] **Step 2: Implement the pairing form.**
+- [x] **Step 2: Implement the pairing form.**
 
 Collect target IP, pairing port, and temporary pairing code; validate IP/port/code shape locally; call `pairTarget`. After success, request the target's separate ADB connection port and call `connectTarget`.
 
-- [ ] **Step 3: Implement session startup and the stream screen.**
+- [x] **Step 3: Implement session startup and the stream screen.**
 
 Call `startSession`, render `ScrcpyStreamView` with the returned `sessionId`, display native session/video errors, and provide an explicit disconnect action.
 
-- [ ] **Step 4: Wire UI transitions and retry.**
+- [x] **Step 4: Wire UI transitions and retry.**
 
 Update the visible state from native events; disable duplicate actions during pairing/startup; on error, show the mapped message and return to the relevant retry point without retaining the pairing code.
 
@@ -390,7 +390,7 @@ Update the visible state from native events; disable duplicate actions during pa
 
 Confirm the UI distinguishes the pairing-code port from the normal ADB connection port and explains where the user finds each value in Wireless debugging settings. Try a wrong connection port and verify the user can edit it and retry.
 
-- [ ] **Step 6: Commit Expo UI integration.**
+- [x] **Step 6: Commit Expo UI integration.**
 
 ```sh
 git add App.tsx src modules/scrcpy-bridge/src
@@ -404,7 +404,7 @@ git commit -m "feat: add Expo pairing and stream screens"
 - Modify: `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/ScrcpyBridgeModule.kt`.
 - Modify: `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/session/ScrcpySessionManager.kt`.
 - Modify: `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/view/ScrcpyStreamView.kt`.
-- Modify: `src/features/session/useScrcpySession.ts` and `App.tsx`.
+- Modify: `src/features/session/useScrcpySession.ts`, `src/features/session/ScrcpySessionProvider.tsx`, and `src/app/_layout.tsx`.
 - Modify: `README.md`.
 - Modify: `app.json` only if generated Android permission/config differs from the final app needs.
 
@@ -413,15 +413,15 @@ git commit -m "feat: add Expo pairing and stream screens"
 - Consumes: connected UI and one-session native APIs from Tasks 2–6.
 - Produces: idempotent disconnect, teardown on view removal/app background, final setup documentation, and an installable Android debug/development build.
 
-- [ ] **Step 1: Make disconnect and failure cleanup idempotent.**
+- [x] **Step 1: Make disconnect and failure cleanup idempotent.**
 
 Close control/video streams, decoder, server shell session, target connection, and any session ADB mapping exactly once. Emit one terminal state and allow a fresh pair/connect attempt.
 
-- [ ] **Step 2: End the session when the stream view is removed or the app backgrounds.**
+- [x] **Step 2: End the session when the stream view is removed or the app backgrounds.**
 
 Because background streaming is out of MVP scope, call `disconnect()` from view teardown and the JavaScript app lifecycle when it leaves the foreground. Prevent a stale session ID from attaching to a later connection.
 
-- [ ] **Step 3: Document setup, device requirements, and notices.**
+- [x] **Step 3: Document setup, device requirements, and notices.**
 
 In `README.md`, list SDK 57, Android 11+ target requirement, same-network requirement, both ports, pairing-code flow, development-build instructions, excluded features, and Apache 2.0 notices for scrcpy/Kadb.
 
@@ -440,7 +440,7 @@ Expected: `BUILD SUCCESSFUL`; install the custom build on the controller device.
 
 On two Android devices on the same LAN, pair with the target, connect using the separate ADB port, view H.264, send tap/drag/multi-touch input, disconnect, and reconnect. Also check wrong/expired pairing code, wrong connection port, target network loss during startup, malformed/version-mismatched stream handling, rotation, letterboxing, and view removal during a gesture. Confirm errors are actionable and all resources are released.
 
-- [ ] **Step 6: Commit lifecycle, docs, and final integration.**
+- [x] **Step 6: Commit lifecycle, docs, and final integration.**
 
 ```sh
 git add .gitignore app.json App.tsx README.md src modules/scrcpy-bridge
@@ -456,3 +456,10 @@ Keep generated `android/` files out of this commit; the documented prebuild comm
 - Latest official scrcpy release on the plan date: [scrcpy 5.0.1 release](https://github.com/Genymobile/scrcpy/releases).
 - ADB pairing/shell/push/forward API and pinned Kadb release: [Kadb README](https://github.com/flyfishxu/Kadb).
 - Local network restrictions for apps targeting Android 17+: [Android local network permission](https://developer.android.com/privacy-and-security/local-network-permission).
+
+## Implementation verification record
+
+- Passed: `tsc --noEmit`, `expo lint`, `git diff --check`, Expo public config, clean Android prebuild, Android Metro export, and `:scrcpy-bridge:compileDebugKotlin`.
+- Deferred: `:app:assembleDebug` cannot complete on the current aarch64 Termux host because the installed Android NDK contains only Linux x86_64 host tools. The native Expo module compiles independently.
+- Deferred: two-device pairing, live stream, touch/rotation, and network-loss acceptance because no physical target device is attached. These plan checkboxes intentionally remain open.
+- Automated tests were not added or run, as required by the approved spec and developer instruction.
