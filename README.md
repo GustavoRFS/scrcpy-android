@@ -62,7 +62,7 @@ Os dispositivos e suas opções ficam no armazenamento privado do controlador us
 
 Depois de uma conexão ADB bem-sucedida, o app marca o aparelho como **ÚLTIMO** e habilita a reconexão automática. Na próxima abertura, faz uma única tentativa com o IP, a porta e as opções daquele aparelho; uma tentativa que falha não muda esse destino e permite tentar novamente pelo botão **Conectar**. O código temporário de pareamento continua apenas em memória. Faça o pareamento de novo se a identidade ADB do controlador for removida ou se o aparelho alvo deixar de confiar nela.
 
-No painel do dispositivo, escolha a tela ou a câmera frontal/traseira, áudio interno ou microfone, resolução e bitrate. O zoom `0.7×` é oferecido para a câmera e depende do suporte do aparelho alvo. Captura de câmera requer Android 12 ou superior no alvo; captura de áudio requer Android 11 ou superior, e alguns apps impedem que o áudio interno seja gravado. Se o IP ou a porta ADB mudarem, remova e adicione novamente o perfil com o endpoint atualizado.
+No painel do dispositivo, escolha a tela ou a câmera frontal/traseira, áudio interno ou microfone, resolução e bitrate. O zoom `0.7×` é oferecido para a câmera e depende do suporte do aparelho alvo; o scrcpy pode ajustá-lo ao zoom suportado pela câmera, por exemplo `1×`. Captura de câmera requer Android 12 ou superior no alvo; captura de áudio requer Android 11 ou superior, e alguns apps impedem que o áudio interno seja gravado. Se o IP ou a porta ADB mudarem, remova e adicione novamente o perfil com o endpoint atualizado.
 
 ## Escopo do MVP
 

@@ -1,4 +1,4 @@
-import { BottomSheet, Host } from '@expo/ui';
+import { BottomSheet, Host, RNHostView } from '@expo/ui';
 import { interactiveDismissDisabled } from '@expo/ui/swift-ui/modifiers';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -90,33 +90,35 @@ export function AddDeviceSheet({ visible, busy, error, onDismiss, onPair, onSave
   return (
     <Host colorScheme="dark" seedColor={palette.accent} style={styles.host} pointerEvents="box-none">
       <BottomSheet isPresented={visible} onDismiss={dismiss} snapPoints={['full']} containerColor={palette.panel} contentPadding={0} modifiers={Platform.OS === 'ios' ? [interactiveDismissDisabled(disabled)] : undefined} shouldDismissOnBackPress={!disabled} shouldDismissOnClickOutside={!disabled}>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-          <View style={styles.heading}>
-            <Text style={styles.title}>Adicionar dispositivo</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Fechar" disabled={disabled} onPress={dismiss} style={styles.close}><Text style={styles.link}>Fechar</Text></Pressable>
-          </View>
-          <Text style={styles.hint}>Salve o aparelho para conectar com um toque. O IP e a porta ADB estão em Depuração sem fio.</Text>
-          {localError || error ? <Text accessibilityRole="alert" selectable style={styles.error}>{localError ?? error}</Text> : null}
-          <Field label="Nome (opcional)" value={name} onChangeText={setName} placeholder="Meu celular" editable={!disabled} maxLength={60} />
-          <Field label="Endereço IPv4" value={host} onChangeText={setHost} placeholder="192.168.1.42" keyboardType="numbers-and-punctuation" editable={!disabled} autoCapitalize="none" autoCorrect={false} />
-          <Field label="Porta ADB (em branco: 5555)" value={port} onChangeText={setPort} placeholder="5555" keyboardType="number-pad" maxLength={5} editable={!disabled} />
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPairing, disabled }} disabled={disabled} onPress={() => {
-            setShowPairing(!showPairing);
-            setPairingCode('');
-            setPairingPort('');
-          }} style={styles.toggle}>
-            <Text style={styles.link}>{showPairing ? '−' : '+'} Pareamento sem fio (opcional)</Text>
-          </Pressable>
-          {showPairing ? <View style={styles.group}>
-            <Text style={styles.hint}>No aparelho, abra “Parear dispositivo com código”. A porta de pareamento é diferente da porta ADB.</Text>
-            <Field label="Porta de pareamento" value={pairingPort} onChangeText={setPairingPort} placeholder="37123" keyboardType="number-pad" maxLength={5} editable={!disabled} />
-            <Field label="Código de seis dígitos" value={pairingCode} onChangeText={(value) => setPairingCode(value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" keyboardType="number-pad" maxLength={6} secureTextEntry editable={!disabled} />
-            <Text style={styles.hint}>O código é apagado após cada tentativa e nunca fica salvo.</Text>
-          </View> : null}
-          <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => void save()} style={[styles.primary, disabled && styles.disabled]}>
-            {saving || busy ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.primaryText}>{pairingCode || pairingPort ? 'Parear e salvar dispositivo' : 'Salvar dispositivo'}</Text>}
-          </Pressable>
-        </ScrollView>
+        <RNHostView>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+            <View style={styles.heading}>
+              <Text style={styles.title}>Adicionar dispositivo</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Fechar" disabled={disabled} onPress={dismiss} style={styles.close}><Text style={styles.link}>Fechar</Text></Pressable>
+            </View>
+            <Text style={styles.hint}>Salve o aparelho para conectar com um toque. O IP e a porta ADB estão em Depuração sem fio.</Text>
+            {localError || error ? <Text accessibilityRole="alert" selectable style={styles.error}>{localError ?? error}</Text> : null}
+            <Field label="Nome (opcional)" value={name} onChangeText={setName} placeholder="Meu celular" editable={!disabled} maxLength={60} />
+            <Field label="Endereço IPv4" value={host} onChangeText={setHost} placeholder="192.168.1.42" keyboardType="numbers-and-punctuation" editable={!disabled} autoCapitalize="none" autoCorrect={false} />
+            <Field label="Porta ADB (em branco: 5555)" value={port} onChangeText={setPort} placeholder="5555" keyboardType="number-pad" maxLength={5} editable={!disabled} />
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPairing, disabled }} disabled={disabled} onPress={() => {
+              setShowPairing(!showPairing);
+              setPairingCode('');
+              setPairingPort('');
+            }} style={styles.toggle}>
+              <Text style={styles.link}>{showPairing ? '−' : '+'} Pareamento sem fio (opcional)</Text>
+            </Pressable>
+            {showPairing ? <View style={styles.group}>
+              <Text style={styles.hint}>No aparelho, abra “Parear dispositivo com código”. A porta de pareamento é diferente da porta ADB.</Text>
+              <Field label="Porta de pareamento" value={pairingPort} onChangeText={setPairingPort} placeholder="37123" keyboardType="number-pad" maxLength={5} editable={!disabled} />
+              <Field label="Código de seis dígitos" value={pairingCode} onChangeText={(value) => setPairingCode(value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" keyboardType="number-pad" maxLength={6} secureTextEntry editable={!disabled} />
+              <Text style={styles.hint}>O código é apagado após cada tentativa e nunca fica salvo.</Text>
+            </View> : null}
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => void save()} style={[styles.primary, disabled && styles.disabled]}>
+              {saving || busy ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.primaryText}>{pairingCode || pairingPort ? 'Parear e salvar dispositivo' : 'Salvar dispositivo'}</Text>}
+            </Pressable>
+          </ScrollView>
+        </RNHostView>
       </BottomSheet>
     </Host>
   );

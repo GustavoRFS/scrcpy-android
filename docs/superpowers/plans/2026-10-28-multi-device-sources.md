@@ -35,6 +35,7 @@
 - `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/audio/ScrcpyAudioPlayer.kt`: parse raw audio stream frames and write PCM to `AudioTrack`.
 - `modules/scrcpy-bridge/android/src/main/java/expo/modules/scrcpybridge/session/ScrcpySessionManager.kt`: open video/audio/control sockets in protocol order and own audio playback lifecycle.
 - `README.md`: document device profiles, camera/audio Android requirements, and current runtime/build behavior.
+- `app.json`: increment the app version because this feature changes the native runtime and uses the `appVersion` runtime policy.
 - `package.json`, `package-lock.json`: SDK-compatible `@expo/ui` dependency.
 
 ## Review Focus
@@ -42,7 +43,7 @@
 - A v1 persisted profile with host, port, custom stream settings, and auto-connect enabled must migrate into a saved device and remain the auto-connect target.
 - A duplicate host/port must not create two records; the UI must retain the existing entry.
 - A failed manual or automatic connection must not replace the last successfully connected device.
-- An unsupported camera or zoom must leave the device and its stored settings intact so the user can select another source.
+- A camera startup failure must leave the device and its stored settings intact and give camera-specific recovery guidance. The target may clamp a requested zoom to its supported range.
 - An audio stream disabled by the target must not terminate video; disconnect and screen teardown must stop playback and release the audio socket/player.
 
 ## Tasks
@@ -136,6 +137,7 @@
 
 - [x] Run `npx expo lint`.
 - [x] Run `npx tsc --noEmit`.
+- [x] Increment `expo.version` so EAS Update does not target the old native runtime.
 - [ ] Sync the branch to `ligma` and compile the Android development build there; do not build on this host.
 - [ ] Inspect `git diff --check`, confirm generated native files are not tracked, commit the feature, and push the current branch to `origin`.
 

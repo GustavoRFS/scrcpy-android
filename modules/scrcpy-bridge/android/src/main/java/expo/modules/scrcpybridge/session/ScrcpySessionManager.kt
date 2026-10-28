@@ -102,7 +102,10 @@ internal class ScrcpySessionManager(
         runningServerExit,
         settings.videoCodec,
         settings.preferHardwareDecoder,
+        settings.videoSource,
+        settings.cameraZoom,
         settings.audioSource,
+        logBuffer,
         ScrcpyVideoMetrics()
       )
       pendingSession = ready
@@ -374,14 +377,34 @@ internal class ScrcpySessionManager(
   }
 
   private fun failSession(session: ActiveSession, code: String, message: String) {
-    val actionableMessage = if (session.selectedVideoCodec == "h265" && !message.contains("H.264", ignoreCase = true)) {
-      "$message Se H.265 não for compatível com um dos aparelhos, tente H.264."
+    val cameraStartupFailure = session.selectedVideoSource != "display" &&
+      session.streamInfo == null && code == "SCRCPY_STREAM_CLOSED"
+    val cameraLabel = if (session.selectedVideoSource == "camera-front") "frontal" else "traseira"
+    val startupMessage = if (cameraStartupFailure) {
+      "$message A câmera $cameraLabel não iniciou. Verifique se o aparelho acessado usa Android 12 ou superior e se outro app não está usando a câmera; tente outra fonte de vídeo. " +
+        if (session.selectedCameraZoom < 1f) "O aparelho pode ajustar 0,7× ao zoom suportado; tente 1× se não houver imagem." else ""
     } else {
       message
     }
+    val actionableMessage = if (session.selectedVideoCodec == "h265" && !startupMessage.contains("H.264", ignoreCase = true)) {
+      "$startupMessage Se H.265 não for compatível com um dos aparelhos, tente H.264."
+    } else {
+      startupMessage
+    }
     session.listener?.onStreamError(code, actionableMessage)
     session.listener?.onStreamStateChange("error")
-    reportDiagnostic("error", "Scrcpy session failed", mapOf("code" to code, "message" to actionableMessage), session.id)
+    reportDiagnostic(
+      "error",
+      "Scrcpy session failed",
+      mapOf(
+        "code" to code,
+        "message" to actionableMessage,
+        "videoSource" to session.selectedVideoSource,
+        "cameraZoom" to session.selectedCameraZoom,
+        "cameraLogHint" to if (cameraStartupFailure) session.serverLogs.cameraFailureHint() else null
+      ),
+      session.id
+    )
     session.state = "error"
     val shouldClose = synchronized(stateLock) {
       if (activeSession === session) {
@@ -403,6 +426,8 @@ internal class ScrcpySessionManager(
     "maxFps" to settings.maxFps,
     "videoCodec" to settings.videoCodec,
     "preferHardwareDecoder" to settings.preferHardwareDecoder,
+    "videoSource" to settings.videoSource,
+    "cameraZoom" to settings.cameraZoom,
     "audioSource" to settings.audioSource
   )
 
@@ -440,7 +465,10 @@ internal class ScrcpySessionManager(
     val serverExit: kotlinx.coroutines.Deferred<Int>,
     val selectedVideoCodec: String,
     val preferHardwareDecoder: Boolean,
+    val selectedVideoSource: String,
+    val selectedCameraZoom: Float,
     val selectedAudioSource: String,
+    val serverLogs: ServerLogs,
     val videoMetrics: ScrcpyVideoMetrics
   ) {
     private val closed = AtomicBoolean(false)
@@ -543,6 +571,16 @@ internal class ScrcpySessionManager(
         .map { line -> line.filter { !it.isISOControl() || it == '\t' }.trim() }
         .lastOrNull { it.isNotBlank() }
         ?.take(MAX_ERROR_CHARS)
+    }
+
+    fun cameraFailureHint(): String? = synchronized(lock) {
+      val output = buffer.toString().lowercase(Locale.ROOT)
+      when {
+        "permission" in output && "camera" in output -> "camera_permission"
+        "camera" in output && listOf("in use", "busy", "unavailable").any { output.contains(it) } -> "camera_unavailable"
+        "camera" in output -> "camera_error_reported"
+        else -> null
+      }
     }
 
     private companion object {

@@ -23,7 +23,7 @@ Permitir cadastrar mais de um aparelho Android por ADB, escolher suas opções d
 - O servidor scrcpy embutido permanece na versão 5.0.1 e o cliente de protocolo precisa continuar alinhado a essa versão.
 - O scrcpy oferece câmera a partir do Android 12 e captura de áudio a partir do Android 11. O app não tem hoje uma consulta de capacidades do aparelho; a interface explica a disponibilidade e trata falhas sem corromper a lista ou as preferências.
 - Interpretação proposta para áudio: o áudio selecionado é reproduzido no aparelho controlador durante a sessão. Usar PCM bruto do servidor e reprodução nativa Android mantém os pacotes fora do JavaScript.
-- A câmera 0,7× é uma opção solicitável quando a fonte é câmera; o aparelho pode rejeitá-la se a câmera não declarar uma faixa de zoom compatível.
+- A câmera 0,7× é uma opção solicitável quando a fonte é câmera; o scrcpy pode ajustar o valor solicitado à faixa de zoom anunciada pela câmera. Se a inicialização da câmera falhar, a sessão explica os requisitos do Android/câmera e mantém o perfil salvo para nova tentativa com outra fonte ou zoom.
 - Projeto Expo SDK 57, React Native 0.86, módulo Kotlin local, armazenamento Zustand/MMKV. Uma alteração nativa precisa de novo build de desenvolvimento.
 
 ## Abordagens
