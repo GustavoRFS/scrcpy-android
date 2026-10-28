@@ -1,4 +1,4 @@
-import type { ScrcpyVideoSettings } from '../../../modules/scrcpy-bridge/src/ScrcpyBridge.types';
+import type { ScrcpySessionSettings, ScrcpyVideoSettings } from '../../../modules/scrcpy-bridge/src/ScrcpyBridge.types';
 
 export type StreamPresetName = 'quality' | 'balanced' | 'unstable';
 
@@ -8,6 +8,13 @@ export const DEFAULT_STREAM_SETTINGS: ScrcpyVideoSettings = {
   maxFps: 30,
   videoCodec: 'h264',
   preferHardwareDecoder: false,
+};
+
+export const DEFAULT_SESSION_SETTINGS: ScrcpySessionSettings = {
+  ...DEFAULT_STREAM_SETTINGS,
+  videoSource: 'display',
+  cameraZoom: 1,
+  audioSource: 'output',
 };
 
 export const STREAM_PRESETS: Record<StreamPresetName, ScrcpyVideoSettings> = {

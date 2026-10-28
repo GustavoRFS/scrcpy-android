@@ -23,6 +23,12 @@ export type ScrcpyVideoSettings = {
   preferHardwareDecoder: boolean;
 };
 
+export type ScrcpySessionSettings = ScrcpyVideoSettings & {
+  videoSource: 'display' | 'camera-front' | 'camera-back';
+  cameraZoom: 0.7 | 1;
+  audioSource: 'output' | 'mic';
+};
+
 export type BridgeErrorCode =
   | 'INVALID_ENDPOINT'
   | 'PAIRING_REJECTED'

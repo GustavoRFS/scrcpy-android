@@ -3,20 +3,88 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 
 import type { ScrcpyVideoSettings } from '@/native/ScrcpyBridge';
-import { DEFAULT_STREAM_SETTINGS } from './streamSettings';
+import type { ScrcpySessionSettings } from '../../../modules/scrcpy-bridge/src/ScrcpyBridge.types';
+import { DEFAULT_SESSION_SETTINGS, DEFAULT_STREAM_SETTINGS } from './streamSettings';
+
+export type SavedDevice = {
+  id: string;
+  name: string;
+  host: string;
+  connectionPort: string;
+  settings: ScrcpySessionSettings;
+};
+
+export type SaveDeviceResult =
+  | { status: 'saved'; device: SavedDevice }
+  | { status: 'duplicate'; device: SavedDevice };
+
+export type NewSavedDevice = Omit<SavedDevice, 'id'> & { id?: string };
 
 type ConnectionStore = {
   host: string;
   connectionPort: string;
   pairingPort: string;
   streamSettings: ScrcpyVideoSettings;
+  devices: SavedDevice[];
+  lastConnectedDeviceId: string | null;
   autoConnectOnLaunch: boolean;
   setHost: (host: string) => void;
   setConnectionPort: (port: string) => void;
   setPairingPort: (port: string) => void;
   setStreamSettings: (settings: ScrcpyVideoSettings) => void;
   setAutoConnectOnLaunch: (enabled: boolean) => void;
+  saveDevice: (device: NewSavedDevice) => SaveDeviceResult;
+  removeDevice: (deviceId: string) => void;
+  updateDeviceSettings: (deviceId: string, settings: ScrcpySessionSettings) => void;
+  markDeviceConnected: (deviceId: string) => void;
 };
+
+type PersistedConnectionStore = Partial<ConnectionStore> & {
+  devices?: unknown;
+  lastConnectedDeviceId?: unknown;
+};
+
+function isSavedDevice(value: unknown): value is SavedDevice {
+  if (!value || typeof value !== 'object') return false;
+  const device = value as Partial<SavedDevice>;
+  return typeof device.id === 'string' && typeof device.name === 'string' &&
+    typeof device.host === 'string' && typeof device.connectionPort === 'string' &&
+    Boolean(device.settings && typeof device.settings === 'object');
+}
+
+function normalizeEndpoint(host: string, port: string) {
+  return `${host.trim().toLocaleLowerCase()}\u0000${port.trim()}`;
+}
+
+function settingsWithDefaults(settings: unknown): ScrcpySessionSettings {
+  return { ...DEFAULT_SESSION_SETTINGS, ...(settings && typeof settings === 'object' ? settings : {}) } as ScrcpySessionSettings;
+}
+
+function migratePersistedState(state: unknown, version: number): PersistedConnectionStore {
+  const persisted = (state && typeof state === 'object' ? state : {}) as PersistedConnectionStore;
+  if (version >= 2) return persisted;
+
+  // Version 1 stored a single profile. Keep its video options and upgrade it
+  // to a device record exactly once during Zustand's version migration.
+  if (Array.isArray(persisted.devices)) return persisted;
+  const host = typeof persisted.host === 'string' ? persisted.host.trim() : '';
+  const connectionPort = typeof persisted.connectionPort === 'string' ? persisted.connectionPort : '';
+  if (!host) return { ...persisted, devices: [], lastConnectedDeviceId: null };
+
+  const device: SavedDevice = {
+    id: 'legacy-default',
+    name: host,
+    host,
+    connectionPort,
+    settings: settingsWithDefaults(persisted.streamSettings),
+  };
+  const autoConnectOnLaunch = persisted.autoConnectOnLaunch === true;
+  return {
+    ...persisted,
+    devices: [device],
+    lastConnectedDeviceId: autoConnectOnLaunch ? device.id : null,
+  };
+}
 
 const mmkv = createMMKV({ id: 'scrcpy-connection-profile' });
 
@@ -33,19 +101,59 @@ export const useConnectionStore = create<ConnectionStore>()(
       connectionPort: '',
       pairingPort: '',
       streamSettings: { ...DEFAULT_STREAM_SETTINGS },
+      devices: [],
+      lastConnectedDeviceId: null,
       autoConnectOnLaunch: false,
       setHost: (host) => set({ host }),
       setConnectionPort: (connectionPort) => set({ connectionPort }),
       setPairingPort: (pairingPort) => set({ pairingPort }),
       setStreamSettings: (streamSettings) => set({ streamSettings }),
       setAutoConnectOnLaunch: (autoConnectOnLaunch) => set({ autoConnectOnLaunch }),
+      saveDevice: (input) => {
+        const host = input.host.trim();
+        const connectionPort = input.connectionPort.trim();
+        const state = useConnectionStore.getState();
+        const endpoint = normalizeEndpoint(host, connectionPort);
+        const duplicate = state.devices.find((device) =>
+          normalizeEndpoint(device.host, device.connectionPort) === endpoint);
+        if (duplicate) return { status: 'duplicate', device: duplicate };
+
+        const device: SavedDevice = {
+          id: input.id ?? `device-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          name: input.name.trim() || host,
+          host,
+          connectionPort,
+          settings: settingsWithDefaults(input.settings),
+        };
+        set((current) => ({ devices: [...current.devices, device] }));
+        return { status: 'saved', device };
+      },
+      removeDevice: (deviceId) => set((state) => ({
+        devices: state.devices.filter((device) => device.id !== deviceId),
+        lastConnectedDeviceId: state.lastConnectedDeviceId === deviceId ? null : state.lastConnectedDeviceId,
+      })),
+      updateDeviceSettings: (deviceId, settings) => set((state) => ({
+        devices: state.devices.map((device) => device.id === deviceId
+          ? { ...device, settings: settingsWithDefaults(settings) }
+          : device),
+      })),
+      markDeviceConnected: (deviceId) => set((state) => {
+        const device = state.devices.find((item) => item.id === deviceId);
+        return device ? {
+          lastConnectedDeviceId: deviceId,
+          host: device.host,
+          connectionPort: device.connectionPort,
+          streamSettings: device.settings,
+        } : {};
+      }),
     }),
     {
       name: 'scrcpy-connection-profile',
       storage: createJSONStorage<ConnectionStore>(() => mmkvStateStorage),
-      version: 1,
+      version: 2,
+      migrate: (persistedState, version) => migratePersistedState(persistedState, version),
       merge: (persistedState, currentState) => {
-        const persisted = persistedState as Partial<ConnectionStore> | undefined;
+        const persisted = persistedState as PersistedConnectionStore | undefined;
         const savedSettings = persisted?.streamSettings;
 
         return {
@@ -60,6 +168,17 @@ export const useConnectionStore = create<ConnectionStore>()(
           streamSettings: savedSettings && typeof savedSettings === 'object'
             ? { ...currentState.streamSettings, ...savedSettings }
             : currentState.streamSettings,
+          devices: Array.isArray(persisted?.devices)
+            ? persisted.devices.filter(isSavedDevice).map((device) => ({
+              ...device,
+              settings: settingsWithDefaults(device.settings),
+            }))
+            : currentState.devices,
+          lastConnectedDeviceId: typeof persisted?.lastConnectedDeviceId === 'string' &&
+            Array.isArray(persisted.devices) && persisted.devices.some((device) =>
+              isSavedDevice(device) && device.id === persisted.lastConnectedDeviceId)
+            ? persisted.lastConnectedDeviceId
+            : currentState.lastConnectedDeviceId,
           autoConnectOnLaunch: typeof persisted?.autoConnectOnLaunch === 'boolean'
             ? persisted.autoConnectOnLaunch
             : currentState.autoConnectOnLaunch,
