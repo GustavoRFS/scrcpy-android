@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { SessionPhase } from '@/features/session/useScrcpySession';
@@ -25,6 +25,7 @@ export function ConnectionScreen({ phase, error, onPair, onConnect }: Connection
   const saveDevice = useConnectionStore((state) => state.saveDevice);
   const removeDevice = useConnectionStore((state) => state.removeDevice);
   const updateDeviceSettings = useConnectionStore((state) => state.updateDeviceSettings);
+  const markDeviceConnected = useConnectionStore((state) => state.markDeviceConnected);
   const [showAdd, setShowAdd] = useState(false);
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -33,35 +34,35 @@ export function ConnectionScreen({ phase, error, onPair, onConnect }: Connection
   const busy = pendingDeviceId !== null || phase === 'pairing' || phase === 'connecting' || phase === 'connected' || phase === 'starting' || phase === 'disconnecting';
   const selectedDevice = devices.find((device) => device.id === selectedDeviceId) ?? null;
 
-  // Task 5 replaces this legacy launch behavior with the last saved device.
-  useEffect(() => {
-    if (!claimAutoReconnectAttempt()) return;
-    const profile = useConnectionStore.getState();
-    const cleanHost = profile.host.trim();
-    if (!profile.autoConnectOnLaunch || !isIPv4(cleanHost)) return;
-    const port = profile.connectionPort.trim() ? Number(profile.connectionPort.trim()) : 5555;
-    if (!isPort(port)) return;
-    void onConnect(cleanHost, port, { ...DEFAULT_SESSION_SETTINGS, ...profile.streamSettings }).catch(() => undefined);
-  }, [onConnect]);
-
-  const connectDevice = async (device: SavedDevice) => {
+  const connectDevice = useCallback(async (device: SavedDevice) => {
     if (busy || connectPending.current) return;
     setLocalError(null);
-    if (!isIPv4(device.host) || !isPort(Number(device.connectionPort || '5555'))) {
+    const host = device.host.trim();
+    const port = Number(device.connectionPort.trim() || '5555');
+    if (!isIPv4(host) || !isPort(port)) {
       setLocalError('O endereço deste aparelho é inválido. Remova-o e adicione novamente com o IP e a porta ADB atuais.');
       return;
     }
     connectPending.current = true;
     setPendingDeviceId(device.id);
     try {
-      await onConnect(device.host, Number(device.connectionPort || '5555'), device.settings);
+      await onConnect(host, port, device.settings);
+      markDeviceConnected(device.id);
     } catch (cause) {
       setLocalError(errorMessage(cause));
     } finally {
       connectPending.current = false;
       setPendingDeviceId(null);
     }
-  };
+  }, [busy, markDeviceConnected, onConnect]);
+
+  useEffect(() => {
+    if (!claimAutoReconnectAttempt()) return;
+    const profile = useConnectionStore.getState();
+    if (!profile.autoConnectOnLaunch) return;
+    const device = profile.devices.find((item) => item.id === profile.lastConnectedDeviceId);
+    if (device) void connectDevice(device);
+  }, [connectDevice]);
 
   const addDevice = (values: DeviceFormValues) => {
     const result = saveDevice({ ...values, settings: { ...DEFAULT_SESSION_SETTINGS } });

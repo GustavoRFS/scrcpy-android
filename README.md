@@ -11,6 +11,8 @@ Aplicativo Android em Expo/React Native para conectar a outro aparelho por ADB T
 
 O app usa Expo SDK 57, React Native 0.86 e um módulo Kotlin local. Ele precisa de um build de desenvolvimento próprio; Expo Go não inclui essa ponte nativa.
 
+As fontes de câmera e áudio e os controles nativos de opções desta versão exigem um novo build de desenvolvimento. Instale esse build no controlador antes de usar as novas opções; uma atualização OTA de JavaScript não adiciona o código nativo necessário.
+
 ## Preparar e executar
 
 ```sh
@@ -45,35 +47,37 @@ O projeto usa Continuous Native Generation. A pasta `android/` é gerada pelo `p
 
 ## Parear e conectar
 
-Para conectar diretamente, configure o aparelho alvo para disponibilizar o ADB por TCP (em aparelhos com root, normalmente na porta `5555`) e mantenha os dois aparelhos na mesma rede. No app, informe apenas o IP; a porta é opcional e, se vazia, usa `5555`.
+Para conectar diretamente, configure o aparelho alvo para disponibilizar o ADB por TCP (em aparelhos com root, normalmente na porta `5555`) e mantenha os dois aparelhos na mesma rede. Na tela inicial, toque em **Adicionar**, informe um nome opcional, o IP e a porta ADB; se a porta ficar vazia, o app usa `5555`. O dispositivo fica salvo localmente para as próximas aberturas.
 
 Se preferir o fluxo de Depuração sem fio do Android 11 ou superior:
 
 1. Abra **Opções do desenvolvedor → Depuração sem fio** e mantenha o recurso ativo.
 2. Na tela principal, anote o endereço IP e a **porta de conexão ADB**.
 3. Abra **Parear dispositivo com código** e anote a **porta de pareamento** e o código temporário de seis dígitos.
-4. No app, expanda **Pareamento sem fio (opcional)** e informe a porta de pareamento e o código. A porta ADB continua opcional e é separada da porta de pareamento.
+4. No app, expanda **Pareamento sem fio (opcional)** ao adicionar o dispositivo e informe a porta de pareamento e o código. A porta ADB continua separada da porta de pareamento.
 
-O código é apagado da tela após o pareamento e nunca é armazenado pelo app. A identidade ADB fica no armazenamento privado do controlador. Depois de conectar, o app inicia o servidor scrcpy 5.0.1 no alvo. Toques, arrastos e gestos multi-touch dentro da imagem são enviados pelo módulo Kotlin.
+O código é apagado após cada tentativa e nunca é armazenado pelo app. A identidade ADB fica no armazenamento privado do controlador. Depois de conectar, o app inicia o servidor scrcpy 5.0.1 no alvo. Toques, arrastos e gestos multi-touch dentro da imagem são enviados pelo módulo Kotlin.
 
-O formulário mantém o IP, as portas e as opções de vídeo entre aberturas usando Zustand `persist` com armazenamento React Native MMKV. Depois de uma conexão bem-sucedida, o app tenta reconectar automaticamente na próxima abertura. O código temporário de pareamento continua apenas em memória e precisa ser informado novamente se um novo pareamento for necessário.
+Os dispositivos e suas opções ficam no armazenamento privado do controlador usando Zustand `persist` com React Native MMKV. Toque em **Conectar** na lista para iniciar com um toque usando as opções salvas, ou toque no nome do aparelho para abrir os ajustes e conectar por lá. As alterações dos ajustes são salvas apenas para aquele aparelho. Use **Remover dispositivo** no painel para apagar o perfil; se ele era o último conectado, a próxima abertura fica sem destino automático até outra conexão bem-sucedida.
 
-Se a porta ADB estiver errada, edite esse campo e tente novamente sem repetir o pareamento. Para renovar o código, use **Parear novamente**.
+Depois de uma conexão ADB bem-sucedida, o app marca o aparelho como **ÚLTIMO** e habilita a reconexão automática. Na próxima abertura, faz uma única tentativa com o IP, a porta e as opções daquele aparelho; uma tentativa que falha não muda esse destino e permite tentar novamente pelo botão **Conectar**. O código temporário de pareamento continua apenas em memória e precisa ser informado novamente se um novo pareamento for necessário.
+
+No painel do dispositivo, escolha a tela ou a câmera frontal/traseira, áudio interno ou microfone, resolução e bitrate. O zoom `0.7×` é oferecido para a câmera e depende do suporte do aparelho alvo. Captura de câmera requer Android 12 ou superior no alvo; captura de áudio requer Android 11 ou superior, e alguns apps impedem que o áudio interno seja gravado. Se a porta ADB estiver errada, remova e adicione novamente o perfil com o endpoint atualizado; o pareamento só precisa ser feito de novo se a identidade ADB tiver sido perdida.
 
 ## Escopo do MVP
 
 - Vídeo H.264/H.265 decodificado por callbacks do `MediaCodec` em uma `SurfaceView` nativa; a saída pronta é apresentada mesmo sem novos pacotes de rede.
 - Perfil inicial equilibrado: resolução máxima de 1280 pixels, taxa de bits de 4 Mbit/s e limite de 30 fps.
-- Antes de conectar, escolha os perfis Qualidade, Equilibrado ou Rede instável; em Ajustes detalhados, personalize resolução máxima, taxa de bits, FPS, codec H.264/H.265 e preferência por decoder de hardware.
+- Por aparelho, escolha a fonte de vídeo e áudio, os perfis Qualidade, Equilibrado ou Rede instável e, em Ajustes detalhados, personalize resolução máxima, taxa de bits, FPS, codec H.264/H.265 e preferência por decoder de hardware.
 - H.265 depende de encoder no aparelho acessado e decoder HEVC no controlador; se falhar, escolha H.264.
 - Eventos de toque permanecem no caminho nativo; quadros de vídeo não passam pelo JavaScript.
 - No Android 10 ou superior, o decoder tenta usar hardware quando essa opção é escolhida e volta à seleção automática se não encontrar ou iniciar um decoder compatível.
 - No Android 11 ou superior, o decoder solicita baixa latência quando o codec declara suporte e tenta novamente sem essa opção se a configuração falhar. Rajadas substituem o quadro decodificado pendente por um mais recente; os pacotes comprimidos preservam a ordem e a fila continua limitada.
 - A fila de quadros é limitada; quando enche, a leitura TCP aguarda espaço para aplicar backpressure em vez de descartar quadros.
-- Uma conexão/sessão ativa por vez.
+- Vários dispositivos salvos com configurações próprias; uma conexão/sessão ativa por vez.
 - A sessão é encerrada ao desconectar, sair da tela de espelhamento ou enviar o app ao segundo plano.
 
-Áudio, teclado, área de transferência, gravação, descoberta automática e streaming em segundo plano não fazem parte desta versão.
+Teclado, área de transferência, gravação, descoberta automática e streaming em segundo plano não fazem parte desta versão.
 
 ## Dependências e avisos
 

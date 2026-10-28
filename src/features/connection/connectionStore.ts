@@ -149,6 +149,7 @@ export const useConnectionStore = create<ConnectionStore>()(
         const device = state.devices.find((item) => item.id === deviceId);
         return device ? {
           lastConnectedDeviceId: deviceId,
+          autoConnectOnLaunch: true,
           host: device.host,
           connectionPort: device.connectionPort,
           streamSettings: device.settings,
