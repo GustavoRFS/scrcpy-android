@@ -138,8 +138,8 @@
 - [x] Run `npx expo lint`.
 - [x] Run `npx tsc --noEmit`.
 - [x] Increment `expo.version` so EAS Update does not target the old native runtime.
-- [ ] Sync the branch to `ligma` and compile the Android development build there; do not build on this host.
-- [ ] Inspect `git diff --check`, confirm generated native files are not tracked, commit the feature, and push the current branch to `origin`.
+- [x] Sync the branch to `ligma` and compile the Android development build there; `./gradlew assembleDebug` succeeded.
+- [x] Inspect `git diff --check`, confirm generated native files are not tracked, commit the feature, and push the current branch to `origin`.
 
 ## Self-review
 
