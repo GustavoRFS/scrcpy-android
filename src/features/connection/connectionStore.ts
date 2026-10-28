@@ -39,9 +39,14 @@ type ConnectionStore = {
   markDeviceConnected: (deviceId: string) => void;
 };
 
-type PersistedConnectionStore = Partial<ConnectionStore> & {
+type PersistedConnectionStore = {
+  host?: unknown;
+  connectionPort?: unknown;
+  pairingPort?: unknown;
+  streamSettings?: unknown;
   devices?: unknown;
   lastConnectedDeviceId?: unknown;
+  autoConnectOnLaunch?: unknown;
 };
 
 function isSavedDevice(value: unknown): value is SavedDevice {
@@ -98,8 +103,8 @@ const mmkvStateStorage: StateStorage = {
 };
 
 export const useConnectionStore = create<ConnectionStore>()(
-  persist(
-    (set) => ({
+  persist<ConnectionStore, [], [], PersistedConnectionStore>(
+    (set, get) => ({
       host: '',
       connectionPort: '',
       pairingPort: '',
@@ -115,7 +120,7 @@ export const useConnectionStore = create<ConnectionStore>()(
       saveDevice: (input) => {
         const host = input.host.trim();
         const connectionPort = input.connectionPort.trim();
-        const state = useConnectionStore.getState();
+        const state = get();
         const endpoint = normalizeEndpoint(host, connectionPort);
         const duplicate = state.devices.find((device) =>
           normalizeEndpoint(device.host, device.connectionPort) === endpoint);
@@ -158,8 +163,17 @@ export const useConnectionStore = create<ConnectionStore>()(
     }),
     {
       name: 'scrcpy-connection-profile',
-      storage: createJSONStorage<ConnectionStore>(() => mmkvStateStorage),
+      storage: createJSONStorage<PersistedConnectionStore>(() => mmkvStateStorage),
       version: 2,
+      partialize: (state) => ({
+        host: state.host,
+        connectionPort: state.connectionPort,
+        pairingPort: state.pairingPort,
+        streamSettings: state.streamSettings,
+        devices: state.devices,
+        lastConnectedDeviceId: state.lastConnectedDeviceId,
+        autoConnectOnLaunch: state.autoConnectOnLaunch,
+      }),
       migrate: (persistedState, version) => migratePersistedState(persistedState, version),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as PersistedConnectionStore | undefined;

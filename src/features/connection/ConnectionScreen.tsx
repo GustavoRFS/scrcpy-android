@@ -61,7 +61,11 @@ export function ConnectionScreen({ phase, error, onPair, onConnect }: Connection
     const profile = useConnectionStore.getState();
     if (!profile.autoConnectOnLaunch) return;
     const device = profile.devices.find((item) => item.id === profile.lastConnectedDeviceId);
-    if (device) void connectDevice(device);
+    if (!device) return;
+    // Start the external connection after this effect completes; connecting
+    // updates local loading/error state synchronously before awaiting ADB.
+    const timeout = setTimeout(() => void connectDevice(device), 0);
+    return () => clearTimeout(timeout);
   }, [connectDevice]);
 
   const addDevice = (values: DeviceFormValues) => {
