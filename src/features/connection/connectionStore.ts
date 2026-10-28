@@ -18,7 +18,7 @@ export type SaveDeviceResult =
   | { status: 'saved'; device: SavedDevice }
   | { status: 'duplicate'; device: SavedDevice };
 
-export type NewSavedDevice = Omit<SavedDevice, 'id'> & { id?: string };
+export type NewSavedDevice = Omit<SavedDevice, 'id'>;
 
 type ConnectionStore = {
   host: string;
@@ -53,7 +53,10 @@ function isSavedDevice(value: unknown): value is SavedDevice {
 }
 
 function normalizeEndpoint(host: string, port: string) {
-  return `${host.trim().toLocaleLowerCase()}\u0000${port.trim()}`;
+  const trimmedPort = port.trim();
+  const numericPort = trimmedPort ? Number(trimmedPort) : 5555;
+  const normalizedPort = Number.isFinite(numericPort) ? String(numericPort) : trimmedPort;
+  return `${host.trim().toLowerCase()}\u0000${normalizedPort}`;
 }
 
 function settingsWithDefaults(settings: unknown): ScrcpySessionSettings {
@@ -118,8 +121,13 @@ export const useConnectionStore = create<ConnectionStore>()(
           normalizeEndpoint(device.host, device.connectionPort) === endpoint);
         if (duplicate) return { status: 'duplicate', device: duplicate };
 
+        let id: string;
+        do {
+          id = `device-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        } while (state.devices.some((device) => device.id === id));
+
         const device: SavedDevice = {
-          id: input.id ?? `device-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          id,
           name: input.name.trim() || host,
           host,
           connectionPort,
