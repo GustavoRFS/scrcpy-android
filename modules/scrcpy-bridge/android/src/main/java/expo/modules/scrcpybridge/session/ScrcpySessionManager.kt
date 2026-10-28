@@ -4,6 +4,8 @@ import expo.modules.scrcpybridge.adb.AdbSocketStream
 import expo.modules.scrcpybridge.adb.ScrcpyBridgeException
 import expo.modules.scrcpybridge.adb.ShellSession
 import expo.modules.scrcpybridge.adb.TargetConnection
+import expo.modules.scrcpybridge.audio.AudioPlaybackException
+import expo.modules.scrcpybridge.audio.ScrcpyAudioPlayer
 import expo.modules.scrcpybridge.control.ScrcpyControlSender
 import expo.modules.scrcpybridge.control.TouchAction
 import expo.modules.scrcpybridge.video.ScrcpyProtocolException
@@ -15,6 +17,7 @@ import expo.modules.scrcpybridge.video.StreamInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -60,10 +63,12 @@ internal class ScrcpySessionManager(
     reportDiagnostic("info", "Starting scrcpy session", settingsFields(settings), sessionId)
     var server: ShellSession? = null
     var video: AdbSocketStream? = null
+    var audio: AdbSocketStream? = null
     var control: AdbSocketStream? = null
     var logs: ServerLogs? = null
     var logJobs: List<kotlinx.coroutines.Job> = emptyList()
     var serverExit: kotlinx.coroutines.Deferred<Int>? = null
+    var pendingSession: ActiveSession? = null
 
     try {
       val runningServer = serverManager.start(connection, sessionId, settings)
@@ -78,24 +83,29 @@ internal class ScrcpySessionManager(
       val runningServerExit = workerScope.async { runningServer.awaitExit() }
       serverExit = runningServerExit
 
-      // DesktopConnection accepts video first and control second when audio is disabled.
+      // DesktopConnection accepts the enabled channels in video/audio/control order.
       video = openSocket("scrcpy_$sessionId", "vídeo", runningServerExit, logBuffer)
+      audio = openSocket("scrcpy_$sessionId", "áudio", runningServerExit, logBuffer)
       control = openSocket("scrcpy_$sessionId", "controle", runningServerExit, logBuffer)
       currentCoroutineContext().ensureActive()
 
       val videoSocket = requireNotNull(video)
+      val audioSocket = requireNotNull(audio)
       val controlSocket = requireNotNull(control)
       val ready = ActiveSession(
         sessionId,
         runningServer,
         videoSocket,
+        audioSocket,
         controlSocket,
         logJobs,
         runningServerExit,
         settings.videoCodec,
         settings.preferHardwareDecoder,
+        settings.audioSource,
         ScrcpyVideoMetrics()
       )
+      pendingSession = ready
       ready.controlSender = ScrcpyControlSender(controlSocket.output) { error ->
         failSession(ready, "SCRCPY_STREAM_CLOSED", error.message?.take(240) ?: "A conexão de controle foi encerrada.")
       }
@@ -106,6 +116,8 @@ internal class ScrcpySessionManager(
         activeSession = ready
         lastFailure = null
       }
+      ready.audioJob = workerScope.launch(start = CoroutineStart.LAZY) { readAudioStream(ready) }
+      ready.audioJob?.start()
       ready.videoJob = workerScope.launch { readVideoStream(ready) }
       ready.serverMonitor = workerScope.launch {
         try {
@@ -135,23 +147,28 @@ internal class ScrcpySessionManager(
         settingsFields(settings) + ("startupMs" to (System.nanoTime() - startNanos) / 1_000_000L),
         sessionId
       )
+      pendingSession = null
       server = null
       video = null
+      audio = null
       control = null
       logJobs = emptyList()
       serverExit = null
       sessionId
     } catch (error: CancellationException) {
-      closeResources(video, control, server, logJobs, serverExit)
+      closePartialSession(pendingSession)
+      closeResources(video, audio, control, server, logJobs, serverExit)
       throw error
     } catch (error: ScrcpyBridgeException) {
-      closeResources(video, control, server, logJobs, serverExit)
+      closePartialSession(pendingSession)
+      closeResources(video, audio, control, server, logJobs, serverExit)
       throw error
     } catch (_: Throwable) {
       val details = logs?.usefulMessage()
-      closeResources(video, control, server, logJobs, serverExit)
+      closePartialSession(pendingSession)
+      closeResources(video, audio, control, server, logJobs, serverExit)
       val suffix = details?.let { " Detalhe: $it" }.orEmpty()
-      throw ScrcpyBridgeException("SCRCPY_START_FAILED", "Não foi possível abrir os canais de vídeo e controle.$suffix")
+      throw ScrcpyBridgeException("SCRCPY_START_FAILED", "Não foi possível abrir os canais de vídeo, áudio e controle.$suffix")
     }
   }
 
@@ -315,6 +332,41 @@ internal class ScrcpySessionManager(
     }
   }
 
+  private fun readAudioStream(session: ActiveSession) {
+    try {
+      session.audioPlayer.play(session.audio.input) {
+        if (!session.isClosed()) {
+          reportDiagnostic(
+            "warn",
+            "Scrcpy audio unavailable",
+            mapOf("audioSource" to session.selectedAudioSource, "reason" to "target_disabled_audio"),
+            session.id
+          )
+        }
+      }
+    } catch (_: CancellationException) {
+      // Normal when the session is disconnected.
+    } catch (error: Throwable) {
+      if (!session.isClosed()) {
+        val reason = when (error) {
+          is AudioPlaybackException -> error.reason
+          is EOFException -> "audio_stream_closed"
+          is java.io.IOException -> "audio_socket_failed"
+          else -> "audio_playback_failed"
+        }
+        reportDiagnostic(
+          "warn",
+          "Scrcpy audio stopped",
+          mapOf("audioSource" to session.selectedAudioSource, "reason" to reason),
+          session.id
+        )
+      }
+    } finally {
+      // Audio failures and unavailable capture leave video/control alive.
+      session.closeAudio()
+    }
+  }
+
   private fun publishStreamInfo(session: ActiveSession, info: StreamInfo) {
     session.streamInfo = info
     session.decoder?.updateStreamInfo(info)
@@ -350,16 +402,27 @@ internal class ScrcpySessionManager(
     "videoBitRate" to settings.videoBitRate,
     "maxFps" to settings.maxFps,
     "videoCodec" to settings.videoCodec,
-    "preferHardwareDecoder" to settings.preferHardwareDecoder
+    "preferHardwareDecoder" to settings.preferHardwareDecoder,
+    "audioSource" to settings.audioSource
   )
+
+  private fun closePartialSession(session: ActiveSession?) {
+    if (session == null) return
+    synchronized(stateLock) {
+      if (activeSession === session) activeSession = null
+    }
+    session.close()
+  }
 
   private fun closeResources(
     video: AdbSocketStream?,
+    audio: AdbSocketStream?,
     control: AdbSocketStream?,
     server: ShellSession?,
     logJobs: List<kotlinx.coroutines.Job>,
     serverExit: kotlinx.coroutines.Deferred<Int>?
   ) {
+    runCatching { audio?.close() }
     runCatching { video?.close() }
     runCatching { control?.close() }
     runCatching { server?.close() }
@@ -371,14 +434,18 @@ internal class ScrcpySessionManager(
     val id: String,
     val server: ShellSession,
     val video: AdbSocketStream,
+    val audio: AdbSocketStream,
     val control: AdbSocketStream,
     val logJobs: List<kotlinx.coroutines.Job>,
     val serverExit: kotlinx.coroutines.Deferred<Int>,
     val selectedVideoCodec: String,
     val preferHardwareDecoder: Boolean,
+    val selectedAudioSource: String,
     val videoMetrics: ScrcpyVideoMetrics
   ) {
     private val closed = AtomicBoolean(false)
+    private val audioClosed = AtomicBoolean(false)
+    val audioPlayer = ScrcpyAudioPlayer()
     val decoderLock = Any()
     val surfaceGate = SurfaceGate()
     @Volatile var controlSender: ScrcpyControlSender? = null
@@ -387,6 +454,7 @@ internal class ScrcpySessionManager(
     @Volatile var streamInfo: StreamInfo? = null
     @Volatile var deviceName: String? = null
     @Volatile var state: String = "starting"
+    @Volatile var audioJob: kotlinx.coroutines.Job? = null
     @Volatile var videoJob: kotlinx.coroutines.Job? = null
     @Volatile var serverMonitor: kotlinx.coroutines.Job? = null
     @Volatile var metricsJob: kotlinx.coroutines.Job? = null
@@ -400,6 +468,7 @@ internal class ScrcpySessionManager(
 
     fun closeAfterControlDrain() {
       if (!closed.compareAndSet(false, true)) return
+      closeAudio()
       val sender = controlSender
       if (sender == null) {
         closeResources(closeControlSender = false)
@@ -408,7 +477,16 @@ internal class ScrcpySessionManager(
       }
     }
 
+    fun closeAudio() {
+      if (!audioClosed.compareAndSet(false, true)) return
+      // Closing the transport first unblocks a reader waiting for the next packet.
+      runCatching { audio.close() }
+      runCatching { audioPlayer.close() }
+      audioJob?.cancel()
+    }
+
     private fun closeResources(closeControlSender: Boolean) {
+      closeAudio()
       if (closeControlSender) runCatching { controlSender?.close() }
       runCatching { decoder?.close() }
       runCatching { video.close() }
