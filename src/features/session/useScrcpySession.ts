@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 
 import { errorCode, errorMessage, ScrcpyBridge } from '@/native/ScrcpyBridge';
-import type { ScrcpyVideoSettings, StreamError, StreamInfo, StreamState, TargetInfo } from '@/native/ScrcpyBridge';
-import { DEFAULT_STREAM_SETTINGS } from '@/features/connection/streamSettings';
+import type { StreamError, StreamInfo, StreamState, TargetInfo } from '@/native/ScrcpyBridge';
+import type { ScrcpySessionSettings } from '../../../modules/scrcpy-bridge/src/ScrcpyBridge.types';
+import { DEFAULT_SESSION_SETTINGS } from '@/features/connection/streamSettings';
 import { RemoteLogClient } from '@/debug/remoteLogClient';
 
 export type SessionPhase =
@@ -26,7 +27,7 @@ export function useScrcpySession() {
   const [error, setError] = useState<string | null>(null);
   const startPending = useRef(false);
   const disconnectPending = useRef<Promise<void> | null>(null);
-  const selectedVideoSettings = useRef<ScrcpyVideoSettings>(DEFAULT_STREAM_SETTINGS);
+  const selectedSessionSettings = useRef<ScrcpySessionSettings>(DEFAULT_SESSION_SETTINGS);
 
   const pair = useCallback(async (host: string, pairingPort: number, pairingCode: string) => {
     const startedAt = Date.now();
@@ -51,11 +52,11 @@ export function useScrcpySession() {
     }
   }, []);
 
-  const connect = useCallback(async (host: string, connectionPort: number, videoSettings: ScrcpyVideoSettings) => {
+  const connect = useCallback(async (host: string, connectionPort: number, sessionSettings: ScrcpySessionSettings) => {
     const startedAt = Date.now();
     setError(null);
     setPhase('connecting');
-    selectedVideoSettings.current = videoSettings;
+    selectedSessionSettings.current = { ...sessionSettings };
     RemoteLogClient.log('info', 'adb.connection', 'ADB connection requested');
     try {
       const connectedTarget = await ScrcpyBridge.connectTarget(host, connectionPort);
@@ -86,17 +87,19 @@ export function useScrcpySession() {
     startPending.current = true;
     setError(null);
     setPhase('starting');
-    const settings = selectedVideoSettings.current;
+    const settings = selectedSessionSettings.current;
     RemoteLogClient.log('info', 'scrcpy.session', 'Scrcpy session start requested', {
       maxSize: settings.maxSize,
       videoBitRate: settings.videoBitRate,
       maxFps: settings.maxFps,
       videoCodec: settings.videoCodec,
       preferHardwareDecoder: settings.preferHardwareDecoder,
+      videoSource: settings.videoSource,
+      cameraZoom: settings.cameraZoom,
+      audioSource: settings.audioSource,
     });
     try {
-      const { maxSize, videoBitRate, maxFps, videoCodec, preferHardwareDecoder } = selectedVideoSettings.current;
-      const started = await ScrcpyBridge.startSession(maxSize, videoBitRate, maxFps, videoCodec, preferHardwareDecoder);
+      const started = await ScrcpyBridge.startSession(settings);
       RemoteLogClient.setSessionId(started.sessionId);
       setSessionId(started.sessionId);
       setPhase('starting');

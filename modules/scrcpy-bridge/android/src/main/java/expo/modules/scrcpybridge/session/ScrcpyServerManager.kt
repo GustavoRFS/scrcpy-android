@@ -31,10 +31,16 @@ internal class ScrcpyServerManager(context: Context) {
       serverCopy.delete()
     }
 
+    val videoSourceArgs = when (settings.videoSource) {
+      "camera-front" -> "video_source=camera camera_facing=front camera_zoom=${settings.cameraZoom}"
+      "camera-back" -> "video_source=camera camera_facing=back camera_zoom=${settings.cameraZoom}"
+      else -> "video_source=display"
+    }
     val command = "CLASSPATH=$REMOTE_SERVER_PATH app_process / $SERVER_CLASS $VERSION " +
-      "scid=$sessionId tunnel_forward=true video=true video_codec=${settings.videoCodec} audio=false " +
+      "scid=$sessionId tunnel_forward=true video=true video_codec=${settings.videoCodec} $videoSourceArgs " +
+      "audio=true audio_codec=raw audio_source=${settings.audioSource} " +
       "video_bit_rate=${settings.videoBitRate} max_size=${settings.maxSize} max_fps=${settings.maxFps} control=true " +
-      "send_device_meta=true send_stream_meta=true send_dummy_byte=false cleanup=false"
+      "send_device_meta=true send_stream_meta=true send_frame_meta=true send_dummy_byte=false cleanup=false"
 
     try {
       return connection.shell(command).also { it.awaitStarted() }
