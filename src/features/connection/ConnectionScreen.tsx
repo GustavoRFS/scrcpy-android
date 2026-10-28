@@ -108,7 +108,7 @@ export function ConnectionScreen({ phase, error, onPair, onConnect }: Connection
         ListFooterComponent={<View style={styles.guide}><Text style={styles.guideTitle}>Conexão pela rede local</Text><Text style={styles.guideText}>Ative a depuração sem fio no aparelho acessado. Se ele pedir um código, use o pareamento ao adicionar. O último dispositivo conectado continua sendo usado ao abrir o app.</Text><Text style={styles.footer}>VÍDEO, ÁUDIO E TOQUES NO CAMINHO NATIVO DO ANDROID</Text></View>}
       />
       <AddDeviceSheet visible={showAdd} busy={busy} error={error} onPair={onPair} onSave={addDevice} onDismiss={() => setShowAdd(false)} />
-      <DeviceOptionsSheet device={selectedDevice} busy={busy} error={localError ?? error} onDismiss={() => setSelectedDeviceId(null)} onSettingsChange={(settings) => { if (selectedDevice) updateDeviceSettings(selectedDevice.id, settings); }} onConnect={(device) => void connectDevice(device)} onRemove={() => { if (selectedDevice && !busy) { removeDevice(selectedDevice.id); setSelectedDeviceId(null); } }} />
+      <DeviceOptionsSheet device={selectedDevice} busy={busy} error={localError ?? error} onDismiss={() => setSelectedDeviceId(null)} onSettingsChange={(settings) => { if (selectedDevice) updateDeviceSettings(selectedDevice.id, settings); }} onConnect={(device) => { setSelectedDeviceId(null); void connectDevice(device); }} onRemove={() => { if (selectedDevice && !busy) { removeDevice(selectedDevice.id); setSelectedDeviceId(null); } }} />
     </View>
   );
 }

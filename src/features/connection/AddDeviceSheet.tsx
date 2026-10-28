@@ -1,6 +1,7 @@
 import { BottomSheet, Host } from '@expo/ui';
-import { useRef, useState, type ComponentProps } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { interactiveDismissDisabled } from '@expo/ui/swift-ui/modifiers';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { errorMessage } from '@/native/ScrcpyBridge';
 
@@ -25,9 +26,15 @@ export function AddDeviceSheet({ visible, busy, error, onDismiss, onPair, onSave
   const [localError, setLocalError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
+  const dismissedDuringSave = useRef(false);
   const disabled = busy || saving;
 
+  useEffect(() => {
+    if (visible) dismissedDuringSave.current = false;
+  }, [visible]);
+
   const dismiss = () => {
+    if (pending.current) dismissedDuringSave.current = true;
     setPairingCode('');
     setPairingPort('');
     setLocalError(null);
@@ -57,6 +64,9 @@ export function AddDeviceSheet({ visible, busy, error, onDismiss, onPair, onSave
         } finally {
           setPairingCode('');
         }
+        // The platform sheet can still be swiped away on Android while pairing.
+        // Do not create a profile after the user has cancelled the form.
+        if (dismissedDuringSave.current) return;
       }
       const saveError = onSave({ name: name.trim(), host: cleanHost, connectionPort: cleanPort });
       if (saveError) {
@@ -79,7 +89,7 @@ export function AddDeviceSheet({ visible, busy, error, onDismiss, onPair, onSave
 
   return (
     <Host colorScheme="dark" seedColor={palette.accent} style={styles.host} pointerEvents="box-none">
-      <BottomSheet isPresented={visible} onDismiss={dismiss} snapPoints={['full']} containerColor={palette.panel} contentPadding={0} shouldDismissOnBackPress={!disabled} shouldDismissOnClickOutside={!disabled}>
+      <BottomSheet isPresented={visible} onDismiss={dismiss} snapPoints={['full']} containerColor={palette.panel} contentPadding={0} modifiers={Platform.OS === 'ios' ? [interactiveDismissDisabled(disabled)] : undefined} shouldDismissOnBackPress={!disabled} shouldDismissOnClickOutside={!disabled}>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View style={styles.heading}>
             <Text style={styles.title}>Adicionar dispositivo</Text>
