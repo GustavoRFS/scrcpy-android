@@ -98,10 +98,10 @@ class ScrcpyBridgeModule : Module() {
       }
     }
 
-    AsyncFunction("startSession") { maxSize: Int, videoBitRate: Int, maxFps: Int, videoCodec: String, promise: Promise ->
+    AsyncFunction("startSession") { maxSize: Int, videoBitRate: Int, maxFps: Int, videoCodec: String, preferHardwareDecoder: Boolean, promise: Promise ->
       moduleScope.launch {
         val settings = try {
-          ScrcpyVideoSettings.validate(maxSize, videoBitRate, maxFps, videoCodec)
+          ScrcpyVideoSettings.validate(maxSize, videoBitRate, maxFps, videoCodec, preferHardwareDecoder)
         } catch (error: Throwable) {
           reportNativeDiagnostic("warn", "Scrcpy video settings rejected", mapOf("code" to "INVALID_STREAM_SETTINGS"), null)
           reject(promise, error, "INVALID_STREAM_SETTINGS", "As opções de vídeo escolhidas não são válidas.")

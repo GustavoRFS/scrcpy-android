@@ -5,7 +5,7 @@
     "platforms": [
       "android"
     ],
-    "version": "1.0.2",
+    "version": "1.0.5",
     "scheme": "scrcpyandroid",
     "orientation": "default",
     "icon": "./assets/icon.png",

@@ -93,6 +93,7 @@ internal class ScrcpySessionManager(
         logJobs,
         runningServerExit,
         settings.videoCodec,
+        settings.preferHardwareDecoder,
         ScrcpyVideoMetrics()
       )
       ready.controlSender = ScrcpyControlSender(controlSocket.output) { error ->
@@ -121,9 +122,11 @@ internal class ScrcpySessionManager(
         while (!ready.isClosed()) {
           delay(METRICS_INTERVAL_MS)
           val now = System.nanoTime()
-          val fields = ready.videoMetrics.snapshot((now - previous) / 1_000_000L)
+          val intervalMs = (now - previous) / 1_000_000L
+          val fields = ready.videoMetrics.snapshot(intervalMs)
           previous = now
           reportDiagnostic("debug", "Scrcpy video metrics", fields, sessionId)
+          reportDiagnostic("debug", "Scrcpy video timing", ready.videoMetrics.timingSnapshot(intervalMs, now), sessionId)
         }
       }
       reportDiagnostic(
@@ -260,23 +263,43 @@ internal class ScrcpySessionManager(
       while (!session.isClosed()) {
         when (val message = ScrcpyProtocolV5.readVideoMessage(session.video.input)) {
           null -> throw EOFException("O fluxo de vídeo foi encerrado pelo aparelho.")
-          is ScrcpyVideoMessage.Session -> publishStreamInfo(session, message.info)
+          is ScrcpyVideoMessage.Session -> {
+            session.videoMetrics.resetTransportTimeline()
+            publishStreamInfo(session, message.info)
+          }
           is ScrcpyVideoMessage.Packet -> {
+            session.videoMetrics.packetReceived(message.packet)
             var decoder = session.decoder
             if (decoder == null) {
               val surface = session.surfaceGate.awaitSurface()
               currentCoroutineContext().ensureActive()
               decoder = synchronized(session.decoderLock) {
-                session.decoder ?: ScrcpyVideoDecoder(session.streamInfo ?: initialInfo, header.codec, surface, session.videoMetrics) { code, detail ->
-                  workerScope.launch { failSession(session, code, detail) }
-                }.also { session.decoder = it }
+                session.decoder ?: ScrcpyVideoDecoder(
+                  session.streamInfo ?: initialInfo,
+                  header.codec,
+                  surface,
+                  session.videoMetrics,
+                  session.preferHardwareDecoder,
+                  { fields -> workerScope.launch { reportDiagnostic("info", "Scrcpy decoder selected", fields, session.id) } },
+                  { code, detail -> workerScope.launch { failSession(session, code, detail) } }
+                ).also { session.decoder = it }
               }
               decoder.attach(surface)
               session.state = "streaming"
               session.listener?.onStreamStateChange("streaming")
-              reportDiagnostic("info", "Scrcpy video decoding started", mapOf("codec" to header.codec.serverName), session.id)
+              reportDiagnostic(
+                "info",
+                "Scrcpy video decoding started",
+                mapOf("codec" to header.codec.serverName, "hardwareRequested" to session.preferHardwareDecoder),
+                session.id
+              )
             }
-            if (!message.packet.isCodecConfig) session.videoMetrics.receivedFrame(message.packet.data.size)
+            if (message.packet.isCodecConfig) {
+              session.videoMetrics.codecConfigPacket()
+            } else {
+              session.videoMetrics.receivedFrame(message.packet.data.size)
+              if (message.packet.isKeyFrame) session.videoMetrics.receivedKeyFrame()
+            }
             decoder.queue(message.packet)
           }
         }
@@ -326,7 +349,8 @@ internal class ScrcpySessionManager(
     "maxSize" to settings.maxSize,
     "videoBitRate" to settings.videoBitRate,
     "maxFps" to settings.maxFps,
-    "videoCodec" to settings.videoCodec
+    "videoCodec" to settings.videoCodec,
+    "preferHardwareDecoder" to settings.preferHardwareDecoder
   )
 
   private fun closeResources(
@@ -351,6 +375,7 @@ internal class ScrcpySessionManager(
     val logJobs: List<kotlinx.coroutines.Job>,
     val serverExit: kotlinx.coroutines.Deferred<Int>,
     val selectedVideoCodec: String,
+    val preferHardwareDecoder: Boolean,
     val videoMetrics: ScrcpyVideoMetrics
   ) {
     private val closed = AtomicBoolean(false)

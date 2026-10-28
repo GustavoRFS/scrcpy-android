@@ -6,10 +6,11 @@ internal data class ScrcpyVideoSettings private constructor(
   val maxSize: Int,
   val videoBitRate: Int,
   val maxFps: Int,
-  val videoCodec: String
+  val videoCodec: String,
+  val preferHardwareDecoder: Boolean
 ) {
   companion object {
-    fun validate(maxSize: Int, videoBitRate: Int, maxFps: Int, videoCodec: String): ScrcpyVideoSettings {
+    fun validate(maxSize: Int, videoBitRate: Int, maxFps: Int, videoCodec: String, preferHardwareDecoder: Boolean): ScrcpyVideoSettings {
       if (maxSize !in setOf(720, 1024, 1280, 1920)) {
         throw ScrcpyBridgeException("INVALID_STREAM_SETTINGS", "A resolução máxima escolhida não é válida.")
       }
@@ -22,7 +23,7 @@ internal data class ScrcpyVideoSettings private constructor(
       if (videoCodec !in setOf("h264", "h265")) {
         throw ScrcpyBridgeException("INVALID_STREAM_SETTINGS", "O codec de vídeo escolhido não é válido.")
       }
-      return ScrcpyVideoSettings(maxSize, videoBitRate, maxFps, videoCodec)
+      return ScrcpyVideoSettings(maxSize, videoBitRate, maxFps, videoCodec, preferHardwareDecoder)
     }
   }
 }

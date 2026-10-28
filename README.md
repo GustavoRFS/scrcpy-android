@@ -56,15 +56,20 @@ Se preferir o fluxo de Depuração sem fio do Android 11 ou superior:
 
 O código é apagado da tela após o pareamento e nunca é armazenado pelo app. A identidade ADB fica no armazenamento privado do controlador. Depois de conectar, o app inicia o servidor scrcpy 5.0.1 no alvo. Toques, arrastos e gestos multi-touch dentro da imagem são enviados pelo módulo Kotlin.
 
+O formulário mantém o IP, as portas e as opções de vídeo entre aberturas usando Zustand `persist` com armazenamento React Native MMKV. Depois de uma conexão bem-sucedida, o app tenta reconectar automaticamente na próxima abertura. O código temporário de pareamento continua apenas em memória e precisa ser informado novamente se um novo pareamento for necessário.
+
 Se a porta ADB estiver errada, edite esse campo e tente novamente sem repetir o pareamento. Para renovar o código, use **Parear novamente**.
 
 ## Escopo do MVP
 
-- Vídeo H.264 decodificado por `MediaCodec` em uma `SurfaceView` nativa.
+- Vídeo H.264/H.265 decodificado por callbacks do `MediaCodec` em uma `SurfaceView` nativa; a saída pronta é apresentada mesmo sem novos pacotes de rede.
 - Perfil inicial equilibrado: resolução máxima de 1280 pixels, taxa de bits de 4 Mbit/s e limite de 30 fps.
-- Antes de conectar, escolha os perfis Qualidade, Equilibrado ou Rede instável; em Ajustes detalhados, personalize resolução máxima, taxa de bits, FPS e codec H.264/H.265.
+- Antes de conectar, escolha os perfis Qualidade, Equilibrado ou Rede instável; em Ajustes detalhados, personalize resolução máxima, taxa de bits, FPS, codec H.264/H.265 e preferência por decoder de hardware.
 - H.265 depende de encoder no aparelho acessado e decoder HEVC no controlador; se falhar, escolha H.264.
 - Eventos de toque permanecem no caminho nativo; quadros de vídeo não passam pelo JavaScript.
+- No Android 10 ou superior, o decoder tenta usar hardware quando essa opção é escolhida e volta à seleção automática se não encontrar ou iniciar um decoder compatível.
+- No Android 11 ou superior, o decoder solicita baixa latência quando o codec declara suporte e tenta novamente sem essa opção se a configuração falhar. Rajadas substituem o quadro decodificado pendente por um mais recente; os pacotes comprimidos preservam a ordem e a fila continua limitada.
+- A fila de quadros é limitada; quando enche, a leitura TCP aguarda espaço para aplicar backpressure em vez de descartar quadros.
 - Uma conexão/sessão ativa por vez.
 - A sessão é encerrada ao desconectar, sair da tela de espelhamento ou enviar o app ao segundo plano.
 
@@ -92,3 +97,16 @@ tail -F debug-logs/$(date -u +%F).ndjson
 ```
 
 O app envia em lote logs JavaScript e métricas agregadas do vídeo. O receptor mantém os arquivos por sete dias. IPs IPv4, códigos de seis dígitos, chaves com nomes de credenciais e conteúdo de tela/toque são omitidos ou redigidos. O transporte usa HTTP na rede local; mantenha o receptor acessível apenas na rede confiável e não compartilhe arquivos de log sem revisá-los.
+
+`Scrcpy decoder selected` identifica hardware, modo assíncrono e suporte/ativação de baixa latência. `Scrcpy video metrics` registra quadros recebidos, enviados ao decoder, decodificados, substituídos na apresentação e pedidos de renderização. `Scrcpy video timing` separa espera na fila, entrada→saída do decoder, recepção→renderização e entrega à superfície. `relativeTransportLagMs` mede crescimento do atraso em relação à melhor chegada observada; não é uma medida absoluta de latência entre aparelhos. Pausas de recepção também podem ser normais quando a tela não muda. Os callbacks de renderização são amostras informativas do Android e podem chegar agrupados ou faltar para alguns quadros.
+
+Para verificar a lógica de callbacks com um loop Android simulado e as APIs reais (requer Java, cache Kotlin do Gradle e Android SDK 36):
+
+```bash
+python scripts/test-video-decoder.py
+python scripts/test-video-decoder.py --android-api
+npm run lint
+npx tsc --noEmit
+```
+
+Os testes simulados verificam saída independente, seleção do quadro recente, fila limitada, retomada/encerramento e relógios. Fluidez, compatibilidade do codec e latência real precisam ser observadas nos aparelhos físicos com o APK de preview.

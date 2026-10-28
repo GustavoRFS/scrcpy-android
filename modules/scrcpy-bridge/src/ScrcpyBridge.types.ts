@@ -20,6 +20,7 @@ export type ScrcpyVideoSettings = {
   videoBitRate: 1_000_000 | 2_000_000 | 4_000_000 | 8_000_000;
   maxFps: 15 | 30 | 60;
   videoCodec: 'h264' | 'h265';
+  preferHardwareDecoder: boolean;
 };
 
 export type BridgeErrorCode =

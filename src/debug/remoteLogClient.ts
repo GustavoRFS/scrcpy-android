@@ -127,11 +127,11 @@ function formatArgument(value: unknown, budget: SerializationBudget): string {
 function normalizeFields(fields: Record<string, unknown> | undefined): Record<string, LogScalar> | undefined {
   if (!fields) return undefined;
   const result: Record<string, LogScalar> = {};
-  const budget: SerializationBudget = { nodes: 40, text: 1200 };
+  const budget: SerializationBudget = { nodes: 100, text: 2400 };
   let fieldCount = 0;
   for (const key in fields) {
     if (!Object.prototype.hasOwnProperty.call(fields, key)) continue;
-    if (fieldCount >= 6 || budget.nodes <= 0) break;
+    if (fieldCount >= 20 || budget.nodes <= 0) break;
     fieldCount += 1;
     const value = safeValue(fields[key], new WeakSet(), 0, budget, key);
     const safeKey = key.slice(0, 48);

@@ -7,6 +7,7 @@ export const DEFAULT_STREAM_SETTINGS: ScrcpyVideoSettings = {
   videoBitRate: 4_000_000,
   maxFps: 30,
   videoCodec: 'h264',
+  preferHardwareDecoder: false,
 };
 
 export const STREAM_PRESETS: Record<StreamPresetName, ScrcpyVideoSettings> = {
@@ -15,6 +16,7 @@ export const STREAM_PRESETS: Record<StreamPresetName, ScrcpyVideoSettings> = {
     videoBitRate: 8_000_000,
     maxFps: 60,
     videoCodec: 'h264',
+    preferHardwareDecoder: false,
   },
   balanced: DEFAULT_STREAM_SETTINGS,
   unstable: {
@@ -22,6 +24,7 @@ export const STREAM_PRESETS: Record<StreamPresetName, ScrcpyVideoSettings> = {
     videoBitRate: 2_000_000,
     maxFps: 15,
     videoCodec: 'h264',
+    preferHardwareDecoder: false,
   },
 };
 

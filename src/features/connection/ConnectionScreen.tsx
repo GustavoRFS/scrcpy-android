@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,7 +11,8 @@ import {
 
 import type { SessionPhase } from '@/features/session/useScrcpySession';
 import type { ScrcpyVideoSettings } from '@/native/ScrcpyBridge';
-import { DEFAULT_STREAM_SETTINGS, formatBitRate, getMatchingStreamPreset, STREAM_PRESETS, STREAM_SETTING_CHOICES } from './streamSettings';
+import { formatBitRate, getMatchingStreamPreset, STREAM_PRESETS, STREAM_SETTING_CHOICES } from './streamSettings';
+import { claimAutoReconnectAttempt, useConnectionStore } from './connectionStore';
 
 const DEFAULT_ADB_PORT = 5555;
 
@@ -26,23 +27,44 @@ type ConnectionScreenProps = {
 };
 
 export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPairing, onPair, onConnect }: ConnectionScreenProps) {
-  const [host, setHost] = useState('');
-  const [pairingPort, setPairingPort] = useState('');
-  const [connectionPort, setConnectionPort] = useState('');
+  const host = useConnectionStore((state) => state.host);
+  const setHost = useConnectionStore((state) => state.setHost);
+  const pairingPort = useConnectionStore((state) => state.pairingPort);
+  const setPairingPort = useConnectionStore((state) => state.setPairingPort);
+  const connectionPort = useConnectionStore((state) => state.connectionPort);
+  const setConnectionPort = useConnectionStore((state) => state.setConnectionPort);
+  const streamSettings = useConnectionStore((state) => state.streamSettings);
+  const setStreamSettings = useConnectionStore((state) => state.setStreamSettings);
+  const setAutoConnectOnLaunch = useConnectionStore((state) => state.setAutoConnectOnLaunch);
   const [pairingCode, setPairingCode] = useState('');
   const [showPairingOptions, setShowPairingOptions] = useState(false);
   const [showAdvancedStreamSettings, setShowAdvancedStreamSettings] = useState(false);
-  const [streamSettings, setStreamSettings] = useState(DEFAULT_STREAM_SETTINGS);
   const [localError, setLocalError] = useState<string | null>(null);
   const busy = phase === 'pairing' || phase === 'connecting';
   const pairedForHost = paired && pairedHost === host.trim();
+
+  useEffect(() => {
+    if (!claimAutoReconnectAttempt()) return;
+
+    const profile = useConnectionStore.getState();
+    const cleanHost = profile.host.trim();
+    if (!profile.autoConnectOnLaunch || !cleanHost) return;
+    if (!isIPv4(cleanHost)) return;
+
+    const adbPort = profile.connectionPort.trim()
+      ? Number(profile.connectionPort.trim())
+      : DEFAULT_ADB_PORT;
+    if (!isPort(adbPort)) return;
+
+    void onConnect(cleanHost, adbPort, profile.streamSettings).catch(() => undefined);
+  }, [onConnect]);
 
   const continueConnection = async () => {
     setLocalError(null);
     const cleanHost = host.trim();
     const cleanPairingPort = pairingPort.trim();
     const cleanPairingCode = pairingCode.trim();
-    const shouldPair = !pairedForHost && Boolean(cleanPairingPort || cleanPairingCode);
+    const shouldPair = !pairedForHost && Boolean(cleanPairingCode);
     const pairPort = Number(cleanPairingPort);
     const adbPort = connectionPort.trim() ? Number(connectionPort.trim()) : DEFAULT_ADB_PORT;
 
@@ -78,6 +100,7 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
         setPairingCode('');
       }
       await onConnect(cleanHost, adbPort, streamSettings);
+      setAutoConnectOnLaunch(true);
     } catch {
       // The session hook exposes the native, actionable error above the form.
     }
@@ -227,7 +250,7 @@ export function ConnectionScreen({ phase, paired, pairedHost, error, onResetPair
             onPress={continueConnection}
             style={({ pressed }) => [styles.primaryButton, pressed && !busy && styles.primaryButtonPressed, busy && styles.primaryButtonBusy]}
           >
-            {busy ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.primaryButtonText}>{!pairedForHost && (pairingPort.trim() || pairingCode.trim()) ? 'Parear e conectar' : 'Conectar por ADB'}</Text>}
+            {busy ? <ActivityIndicator color={palette.ink} /> : <Text style={styles.primaryButtonText}>{!pairedForHost && pairingCode.trim() ? 'Parear e conectar' : 'Conectar por ADB'}</Text>}
             {!busy ? <Text style={styles.primaryArrow}>↗</Text> : null}
           </Pressable>
         </View>
@@ -333,6 +356,16 @@ function StreamSettingsPanel({ settings, disabled, advanced, onToggleAdvanced, o
             disabled={disabled}
             onChange={(value) => update('videoCodec', value as ScrcpyVideoSettings['videoCodec'])}
           />
+          <ChoiceRow
+            label="Decodificação"
+            value={settings.preferHardwareDecoder ? 'hardware' : 'auto'}
+            options={[{ value: 'auto', label: 'Automática' }, { value: 'hardware', label: 'Preferir hardware' }]}
+            disabled={disabled}
+            onChange={(value) => update('preferHardwareDecoder', value === 'hardware')}
+          />
+          <Text style={styles.codecHint}>
+            No Android 10 ou superior, tenta usar o decoder de vídeo por hardware. Em versões anteriores, ou se ele falhar ao iniciar, usa a seleção automática.
+          </Text>
           <Text style={styles.codecHint}>
             H.264 funciona na maioria dos aparelhos. H.265 pode reduzir o tráfego, mas exige suporte HEVC no aparelho acessado e no celular que executa o app.
           </Text>

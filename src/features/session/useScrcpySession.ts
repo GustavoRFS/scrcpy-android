@@ -92,10 +92,11 @@ export function useScrcpySession() {
       videoBitRate: settings.videoBitRate,
       maxFps: settings.maxFps,
       videoCodec: settings.videoCodec,
+      preferHardwareDecoder: settings.preferHardwareDecoder,
     });
     try {
-      const { maxSize, videoBitRate, maxFps, videoCodec } = selectedVideoSettings.current;
-      const started = await ScrcpyBridge.startSession(maxSize, videoBitRate, maxFps, videoCodec);
+      const { maxSize, videoBitRate, maxFps, videoCodec, preferHardwareDecoder } = selectedVideoSettings.current;
+      const started = await ScrcpyBridge.startSession(maxSize, videoBitRate, maxFps, videoCodec, preferHardwareDecoder);
       RemoteLogClient.setSessionId(started.sessionId);
       setSessionId(started.sessionId);
       setPhase('starting');

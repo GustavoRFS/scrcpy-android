@@ -36,7 +36,9 @@ data class ScrcpyVideoPacket(
   val presentationTimeUs: Long,
   val isCodecConfig: Boolean,
   val isKeyFrame: Boolean,
-  val data: ByteArray
+  val data: ByteArray,
+  /** Local monotonic time after the complete packet has been received. */
+  val receivedAtNanos: Long = System.nanoTime()
 )
 
 class ScrcpyProtocolException(message: String, cause: Throwable? = null) : Exception(message, cause)
